@@ -5,6 +5,7 @@ import com.cinemaapp.cinema.entity.ReservationSeatId;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -35,5 +36,13 @@ public interface ReservationSeatRepository
      */
     List<ReservationSeat> findById_ReservationId(
             String reservationId
+    );
+
+    /**
+     * Batch-loads seat records for a set of reservation IDs sorted by seat number
+     * so listing reservations avoids per-row N+1 database queries.
+     */
+    List<ReservationSeat> findById_ReservationIdInOrderById_SeatNumberAsc(
+            Collection<String> reservationIds
     );
 }

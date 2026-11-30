@@ -1,0 +1,10 @@
+Complete React project included (based on Lesson 2.5).
+Changed from Lesson 2.5:
+ frontend/src/App.jsx
+ frontend/src/lib/api.js
+ frontend/src/components/UI.jsx
+ frontend/src/pages/Reservations.jsx
+ frontend/src/live-data.css
+New handoff guides outside frontend:
+ START_HERE_LESSON_2_6.md
+ BACKEND_RESERVATION_REST_HANDOFF.md

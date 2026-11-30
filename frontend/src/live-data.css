@@ -1,0 +1,263 @@
+/* Lesson 2.4: responsive live-API loading and error states. */
+.api-error-panel {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  border: 1px solid #fecaca; background: #fff8f8; color: #8c2736;
+  border-radius: 18px; padding: 18px 20px; margin: 20px 0;
+}
+.api-error-text { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.api-error-text svg { flex-shrink: 0; margin-top: 2px; }
+.api-error-text strong { display: block; font-size: 14px; }
+.api-error-text ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.api-error-panel .outline-button { white-space: nowrap; flex-shrink: 0; }
+.api-loading-state {
+  min-height: 220px; display: flex; align-items: center; justify-content: center;
+  gap: 12px; border-radius: 18px; background: #ffffff; margin: 24px 0;
+  color: #564899; font-weight: 650; text-align: center; padding: 28px;
+  border: 1px solid #ece9f7;
+}
+@media (max-width: 600px) {
+  .api-error-panel { flex-direction: column; padding: 16px; }
+  .api-error-panel .outline-button { align-self: stretch; justify-content: center; }
+  .api-loading-state { min-height: 160px; font-size: 13px; }
+}
+
+
+/* ========================================================================
+   LESSON 2.6 — RESERVATIONS: desktop/tablet/mobile, 320px through 1440px.
+   The shared .responsive-table rule turns each reservation into a labeled card.
+   All interactive controls use >=44px hit targets on touch devices.
+   ======================================================================== */
+.reservation-kpis {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 20px;}
+.reservation-kpis > div {background:#fff;border:1px solid #edecf5;border-radius:16px;padding:19px;min-width:0;box-shadow:0 9px 25px #2b216409;}
+.reservation-kpis span {display:flex;align-items:center;gap:9px;color:#8c90a9;font-size:12px;font-weight:700;}
+.reservation-kpis svg {color:#715ee9;}
+.reservation-kpis strong {display:block;color:#282b48;margin-top:15px;font-size:clamp(20px,2.5vw,28px);letter-spacing:-.9px;}
+.reservation-toolbar {display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 17px;min-width:0;}
+.reservation-toolbar .filter-tabs {margin:0;max-width:100%;}
+.reservation-toolbar-actions {display:flex;gap:9px;flex-wrap:wrap;align-items:center;max-width:100%;}
+.reservation-select {border:1px solid #e4e2f2;border-radius:10px;padding:10px 12px;min-height:42px;background:#fff;color:#555a78;font-size:12px;min-width:145px;max-width:100%;}
+.reservation-export {display:inline-flex;align-items:center;gap:8px;min-height:42px;}
+.reservation-row-actions {display:flex!important;gap:10px;align-items:center;flex-wrap:wrap;}
+.reservation-row-actions .table-link {min-height:35px;padding:4px 3px;}
+.reservation-row-actions .mark-paid-link {color:#33876e;}
+.reservation-modal-body {padding:24px;min-width:0;}
+.reservation-detail-head {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 15px;border-bottom:1px solid #eeeef5;color:#83889e;font-size:12px;}
+.reservation-dl {margin:12px 0 20px;display:grid;gap:0;}
+.reservation-dl > div {display:grid;grid-template-columns:minmax(100px,35%) minmax(0,1fr);gap:12px;padding:11px 0;border-bottom:1px solid #f1f0f7;}
+.reservation-dl dt {font-size:12px;color:#8f93a7;}
+.reservation-dl dd {font-size:12px;font-weight:700;color:#353852;margin:0;overflow-wrap:anywhere;}
+.reservation-dl dd.reservation-id {font-size:11px;word-break:break-all;}
+.reservation-confirm-icon {height:49px;width:49px;border-radius:13px;display:grid;place-items:center;background:#e8f7f0;color:#27936d;margin-bottom:13px;}
+.reservation-modal-body h3 {margin:0 0 9px;color:#292b49;font-size:17px;}
+.reservation-modal-body > p {color:#7b809c;font-size:12px;line-height:1.7;overflow-wrap:anywhere;}
+.payment-highlight {background:#f4f1ff;border:1px solid #e8e2ff;padding:15px 17px;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 23px;}
+.payment-highlight span {font-size:12px;color:#7c72b0;}
+.payment-highlight strong {font-size:18px;color:#5c4aca;}
+.reservation-action-error {color:#a83142;background:#fff1f2;border:1px solid #fecdd3;border-radius:9px;padding:11px;margin:10px 0 16px;font-size:12px;line-height:1.55;overflow-wrap:anywhere;}
+.reservation-modal-body .modal-actions {margin-top:20px;}
+.reservation-preview-footnote {font-size:11px;margin:14px 0 0!important;color:#8b83b4!important;}
+.sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+@media (max-width:930px) {.reservation-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}.reservation-toolbar{align-items:flex-start;}}
+@media (max-width:700px) {
+ .reservation-kpis{gap:10px;} .reservation-kpis>div{padding:15px;}
+ .reservation-kpis span{font-size:11px;} .reservation-toolbar-actions{width:100%;}
+ .reservation-select{flex:1 1 120px;min-width:0;} .reservation-export{flex:1 1 100%;justify-content:center;min-height:44px;}
+ .reservation-row-actions{grid-column:1/-1;gap:12px;}
+ .reservation-row-actions button{min-height:44px;}
+ .reservation-modal-body{padding:17px;} .reservation-dl>div{grid-template-columns:minmax(88px,33%) minmax(0,1fr);}
+ .reservation-modal-body .modal-actions button{min-height:44px;flex:1;}
+}
+@media (max-width:350px) {.reservation-kpis>div{padding:12px 10px;}.reservation-kpis span{font-size:10px;gap:5px;}.reservation-dl>div{gap:8px;}}
+
+
+/* ========================================================================
+   POLISH & ACCESSIBILITY LAYER (v1.2)
+   - Showtime filters, poster preview, confirm dialogs, n8n seam modal
+   - Row-labeled seat layout + color-blind pattern + large-hall pagination
+   - 44px mobile touch targets and toast clearance above mobile bottom nav
+   ======================================================================== */
+.search-clear {
+  border: 0; background: #eceaf8; color: #6150d4; width: 22px; height: 22px;
+  border-radius: 6px; display: grid; place-items: center; padding: 0; flex-shrink: 0;
+}
+.sidebar-spark-btn {
+  width: 100%; text-align: left; font: inherit; transition: transform .18s, box-shadow .18s;
+}
+.sidebar-spark-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(96, 80, 212, .12);
+}
+
+.assistant-seam-body { padding: 22px 25px; display: grid; gap: 16px; }
+.assistant-seam-banner {
+  display: flex; gap: 13px; align-items: flex-start;
+  background: #f5f3ff; border: 1px solid #e6e1ff; border-radius: 13px; padding: 15px;
+}
+.assistant-seam-icon {
+  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+  background: #6c59e9; color: #fff; flex-shrink: 0;
+}
+.assistant-seam-banner strong { display: block; font-size: 13px; color: #362e70; }
+.assistant-seam-banner p { margin: 5px 0 0; font-size: 12px; line-height: 1.6; color: #675fa2; }
+.assistant-seam-architecture {
+  border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #fafafe;
+}
+.assistant-seam-row { display: flex; gap: 10px; align-items: flex-start; color: #437b66; }
+.assistant-seam-row strong { display: block; font-size: 12px; color: #2f3551; }
+.assistant-seam-row p { margin: 4px 0 0; font-size: 11px; line-height: 1.6; color: #676d89; }
+.assistant-seam-row code { background: #efecff; color: #5645cb; padding: 2px 5px; border-radius: 4px; }
+.assistant-seam-prompts ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12px; color: #5a607c; }
+.assistant-seam-input-preview {
+  display: flex; gap: 8px; align-items: center; background: #f8f8fc;
+  border: 1px solid #e6e7f0; border-radius: 11px; padding: 6px 6px 6px 12px;
+}
+.assistant-seam-input-preview input {
+  border: 0; background: transparent; flex: 1; min-width: 0; font-size: 12px; color: #8c90a8; outline: 0;
+}
+
+.confirm-modal-body { padding: 23px 25px; }
+.confirm-modal-icon {
+  width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+  background: #f1efff; color: #6856df; margin-bottom: 14px;
+}
+.confirm-modal-icon.danger { background: #fff1f2; color: #c74152; }
+.confirm-modal-body p { font-size: 13px; line-height: 1.65; color: #5f6581; margin: 0 0 18px; overflow-wrap: anywhere; }
+.button-danger { background: #d64556; color: #fff; box-shadow: 0 5px 14px rgba(214, 69, 86, .24); }
+.button-danger:hover { background: #bf3646; }
+
+.login-connected-box {
+  display: flex; gap: 11px; align-items: flex-start; padding: 14px; border-radius: 12px;
+  background: #f1fbf8; border: 1px solid #d5f0e5; color: #2d7a64; margin-bottom: 18px; font-size: 12px;
+}
+.login-connected-box strong { display: block; margin-bottom: 4px; }
+.login-connected-box p { margin: 0 0 10px; line-height: 1.5; }
+.login-connected-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.login-error-box { display: flex; gap: 9px; align-items: center; }
+
+.showtime-filters {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 18px;
+}
+.filter-control {
+  display: flex; flex-direction: column; gap: 6px; font-size: 11px; font-weight: 800; color: #6c718c;
+  min-width: 170px; flex: 0 1 220px;
+}
+.filter-control input, .filter-control select {
+  min-height: 42px; padding: 9px 12px; border: 1px solid #e4e2f2; border-radius: 10px;
+  background: #fff; color: #363a57; font-size: 12px;
+}
+.filter-reset { min-height: 42px; }
+.form-note-warn { background: #fff8eb; color: #7f6027; border: 1px solid #f0dfb4; }
+
+.poster-local-preview { background: #efecff; }
+.profile-missing { display: grid; gap: 10px; justify-items: start; margin-top: 10px; }
+
+.seat-status-inline { display: inline-flex; margin-left: 10px; vertical-align: middle; }
+.seat-refresh-btn { min-height: 36px; flex-shrink: 0; }
+.seat-rows-container { display: grid; gap: 10px; width: max-content; min-width: 100%; }
+.seat-row-line { display: flex; align-items: center; gap: 10px; }
+.seat-row-label {
+  width: 30px; flex-shrink: 0; text-align: right; font-size: 10px; font-weight: 800; color: #9a9eb6;
+}
+.seat-row-line .seat-grid {
+  flex: 1; margin: 0; min-width: min(100%, 490px);
+  grid-template-columns: repeat(var(--cols), minmax(29px, 1fr));
+}
+.seat.reserved, .seat-demo.reserved {
+  background-color: #dee1ed;
+  background-image: repeating-linear-gradient(135deg, #dee1ed, #dee1ed 4px, #cfd5e6 4px, #cfd5e6 8px);
+  border-color: #c7cde0;
+  color: #5b617a;
+}
+.seat-pagination {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: #f8f7ff; border: 1px solid #e8e4fb; border-radius: 11px;
+  padding: 10px 14px; margin-bottom: 14px; font-size: 12px; color: #5d5594;
+}
+.seat-pagination-controls { display: flex; gap: 8px; }
+.seat-pagination-controls .outline-button { min-height: 34px; padding: 0 11px; font-size: 11px; }
+
+@media (max-width: 700px) {
+  .hamburger, .mobile-search-toggle, .user-button, .mobile-close {
+    min-width: 44px; min-height: 44px;
+  }
+  .showtime-row-actions .icon-button, .movie-actions-wrap .delete-icon,
+  .movie-actions-wrap .subtle-button {
+    min-height: 44px; min-width: 44px;
+  }
+  .toast { bottom: calc(82px + env(safe-area-inset-bottom)); right: 14px; left: 14px; max-width: none; }
+  .filter-control { flex: 1 1 140px; min-width: 0; }
+  .filter-control input, .filter-control select { font-size: 16px; min-height: 44px; }
+  .filter-reset { width: 100%; min-height: 44px; }
+  .seat-row-line .seat-grid { min-width: 0; grid-template-columns: repeat(var(--cols), 29px); gap: 6px; }
+  .seat-refresh-btn { width: 100%; min-height: 44px; }
+  .assistant-seam-body, .confirm-modal-body { padding: 17px; }
+  .assistant-seam-input-preview { flex-direction: column; align-items: stretch; padding: 10px; }
+}
+
+/* ========================================================================
+   REGISTER & AUTHENTICATION REFINEMENTS (v1.3)
+   ======================================================================== */
+.register-form-side {
+  padding: 52px 11% 42px;
+}
+.req-mark {
+  color: #d65b67;
+}
+.opt-mark {
+  color: #9ba0b8;
+  font-weight: 500;
+}
+.field-hint {
+  color: #9498b0;
+  font-size: 11px;
+  font-weight: 500;
+  margin-top: -2px;
+}
+.auth-switch-copy {
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: #7c819d;
+}
+.auth-inline-link {
+  color: #5f4ce0;
+  font-weight: 800;
+  border-radius: 4px;
+}
+.auth-inline-link:hover {
+  text-decoration: underline;
+}
+.auth-inline-link:focus-visible,
+.back-preview:focus-visible,
+.login-field button:focus-visible,
+.topbar-refresh:focus-visible,
+.outline-button:focus-visible,
+.button-primary:focus-visible {
+  outline: 2px solid #7661ef;
+  outline-offset: 2px;
+}
+.login-field button {
+  min-width: 36px;
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+.topbar-refresh {
+  width: 38px;
+  height: 38px;
+}
+@media (max-width: 700px) {
+  .back-preview {
+    top: 22px;
+    right: 20px;
+  }
+  .register-form-side {
+    padding: 68px 20px 44px;
+  }
+  .topbar-refresh {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
