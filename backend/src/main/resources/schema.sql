@@ -31,7 +31,11 @@ CREATE TABLE IF NOT EXISTS movie (
 
     description VARCHAR(500),
 
-    duration_minutes INT NOT NULL CHECK (duration_minutes > 0)
+    duration_minutes INT NOT NULL CHECK (duration_minutes > 0),
+
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+
+    archived_at TIMESTAMP
 );
 
 
@@ -101,10 +105,12 @@ CREATE TABLE IF NOT EXISTS reservation (
     customer_id BIGINT NOT NULL,
     customer_name VARCHAR(100) NOT NULL,
     status VARCHAR(20) NOT NULL
-        CHECK (status IN ('CONFIRMED', 'REJECTED', 'PAID')),
+        CONSTRAINT chk_reservation_status
+        CHECK (status IN ('CONFIRMED', 'REJECTED', 'PAID', 'CANCELLED')),
     reason VARCHAR(200),
     total_amount NUMERIC(10,2) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    cancelled_at TIMESTAMP
 );
 
 
@@ -114,6 +120,8 @@ CREATE TABLE IF NOT EXISTS reservation (
 -- Maps individual seat numbers (1..total_seats) reserved under each reservation.
 -- Composite PK prevents duplicate seat entries per reservation, while uq_showtime_seat
 -- prevents double-booking the same seat number for the same showtime.
+-- Cancelled reservations delete rows here (releasing uq_showtime_seat) and copy them
+-- to reservation_seat_history for audit visibility.
 
 CREATE TABLE IF NOT EXISTS reservation_seat (
     reservation_id VARCHAR(36) NOT NULL REFERENCES reservation(id),
@@ -124,6 +132,47 @@ CREATE TABLE IF NOT EXISTS reservation_seat (
 
     CONSTRAINT uq_showtime_seat
         UNIQUE (showtime_id, seat_number)
+);
+
+
+-- =========================================
+-- TABLE 7: RESERVATION_SEAT_HISTORY
+-- =========================================
+-- Preserves original seat allocations for CANCELLED reservations after active
+-- reservation_seat rows are deleted to release uq_showtime_seat.
+
+CREATE TABLE IF NOT EXISTS reservation_seat_history (
+    reservation_id VARCHAR(36) NOT NULL REFERENCES reservation(id),
+    showtime_id BIGINT NOT NULL,
+    seat_number INT NOT NULL CHECK (seat_number > 0),
+    released_at TIMESTAMP NOT NULL DEFAULT NOW(),
+
+    PRIMARY KEY (reservation_id, seat_number)
+);
+
+
+-- =========================================
+-- TABLE 8: RESERVATION_ARCHIVE
+-- =========================================
+-- Immutable snapshot table preserving payment/cancellation history before
+-- permanently deleting eligible completed showtimes or purging expired movies.
+
+CREATE TABLE IF NOT EXISTS reservation_archive (
+    reservation_id VARCHAR(36) PRIMARY KEY,
+    showtime_id BIGINT NOT NULL,
+    movie_id BIGINT NOT NULL,
+    movie_title VARCHAR(150) NOT NULL,
+    show_date DATE NOT NULL,
+    show_time TIME NOT NULL,
+    customer_id BIGINT,
+    customer_name VARCHAR(100),
+    seat_numbers VARCHAR(500) NOT NULL DEFAULT '',
+    total_amount NUMERIC(10,2) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    reason VARCHAR(200),
+    original_created_at TIMESTAMP NOT NULL,
+    cancelled_at TIMESTAMP,
+    archived_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
 

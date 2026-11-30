@@ -20,9 +20,10 @@ import java.util.List;
 /**
  * Servlet filter that authenticates incoming HTTP requests using a JWT Bearer token.
  *
- * <p>Extending {@link OncePerRequestFilter} guarantees this filter runs at most once
- * per HTTP request, before Spring Security's authorization checks decide whether the
- * caller may access the requested endpoint.
+ * <p>සෑම HTTP request එකකම {@code Authorization: Bearer <token>} header එක පරීක්ෂා කර,
+ * වලංගු JWT එකක් ඇත්නම් {@code SecurityContextHolder} තුළ {@code cinemaId} සහ
+ * {@code ROLE_CINEMA_MANAGER} සකසයි. {@link OncePerRequestFilter} නිසා request
+ * එකකට එක් වරක් පමණක් ක්‍රියාත්මක වේ.
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 

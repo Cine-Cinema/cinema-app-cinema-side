@@ -5,7 +5,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import {
-  Ticket, AlertCircle, Download, Search, Wallet, ShieldCheck, RefreshCw
+  Ticket, AlertCircle, Download, Search, Wallet, ShieldCheck, RefreshCw, Ban, Archive
 } from 'lucide-react';
 import { EmptyState, ReservationRow, Modal, Badge } from '../components/UI';
 import { money, niceDate, niceDateTime, shortTime, todayInColombo } from '../lib/api';
@@ -14,6 +14,7 @@ const TABS = [
   ['ALL', 'All bookings'],
   ['CONFIRMED', 'Confirmed'],
   ['PAID', 'Paid'],
+  ['CANCELLED', 'Cancelled'],
   ['REJECTED', 'Rejected'],
 ];
 
@@ -59,9 +60,11 @@ function exportCsv(rows) {
 
 export default function Reservations({
   reservations = [],
+  archivedReservations = [],
   showtimes = [],
   query = '',
   onPay,
+  onCancel,
   hasLoadError = false,
   onRetry,
   payingReservationId,
@@ -71,6 +74,9 @@ export default function Reservations({
   const [sort, setSort] = useState('recent');
   const [view, setView] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -118,6 +124,23 @@ export default function Reservations({
     }
   }
 
+  async function confirmCancellation(event) {
+    event.preventDefault();
+    if (!cancelTarget || !onCancel || saving) return;
+    setSaving(true);
+    setActionError('');
+    try {
+      await onCancel(cancelTarget, cancelReason.trim());
+      setCancelTarget(null);
+      setCancelReason('');
+      setView(null);
+    } catch (error) {
+      setActionError(error.message || 'Unable to cancel reservation.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <div className="page-intro">
@@ -153,7 +176,7 @@ export default function Reservations({
         <div><span><Ticket size={17} /> All bookings</span><strong>{hasLoadError ? '—' : counts.ALL}</strong></div>
         <div><span><ShieldCheck size={17} /> Confirmed</span><strong>{hasLoadError ? '—' : counts.CONFIRMED}</strong></div>
         <div><span><Wallet size={17} /> Paid</span><strong>{hasLoadError ? '—' : counts.PAID}</strong></div>
-        <div><span><AlertCircle size={17} /> Rejected</span><strong>{hasLoadError ? '—' : counts.REJECTED}</strong></div>
+        <div><span><Ban size={17} /> Cancelled</span><strong>{hasLoadError ? '—' : counts.CANCELLED}</strong></div>
       </div>
 
       <div className="reservation-toolbar">
@@ -252,6 +275,9 @@ export default function Reservations({
                     paying={String(payingReservationId || '') === String(r.id ?? r.reservationId)}
                     onView={setView}
                     onPay={(item) => { setActionError(''); setConfirm(item); }}
+                    onCancel={onCancel
+                      ? (item) => { setActionError(''); setCancelReason(''); setCancelTarget(item); }
+                      : undefined}
                   />
                 ))}
               </tbody>
@@ -270,11 +296,23 @@ export default function Reservations({
 
       <div className="inline-info">
         <AlertCircle size={19} />
-        <div>
+        <div style={{ flex: 1 }}>
           <strong>Payments are recorded at the cinema</strong>
           <span>
             Confirm bookings here and mark them as paid only after receiving the customer&apos;s payment.
+            Only unpaid CONFIRMED reservations can be cancelled to release seats.
           </span>
+          {archivedReservations.length > 0 && (
+            <div className="archive-history-bar">
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setShowArchiveModal(true)}
+              >
+                <Archive size={15} /> View archived payment history ({archivedReservations.length})
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -308,12 +346,22 @@ export default function Reservations({
               </div>
               <div><dt>Amount</dt><dd>{money(view.totalAmount)}</dd></div>
               <div><dt>Created (Colombo)</dt><dd>{niceDateTime(view.createdAt)}</dd></div>
-              {view.reason && <div><dt>Rejection reason</dt><dd>{view.reason}</dd></div>}
+              {view.cancelledAt && <div><dt>Cancelled (Colombo)</dt><dd>{niceDateTime(view.cancelledAt)}</dd></div>}
+              {view.reason && <div><dt>{view.status === 'CANCELLED' ? 'Cancellation reason' : 'Rejection reason'}</dt><dd>{view.reason}</dd></div>}
             </dl>
             <div className="modal-actions">
               <button type="button" className="outline-button" onClick={() => setView(null)}>
                 Close
               </button>
+              {view.status === 'CONFIRMED' && onCancel && (
+                <button
+                  type="button"
+                  className="outline-button danger-outline"
+                  onClick={() => { setActionError(''); setCancelReason(''); setCancelTarget(view); setView(null); }}
+                >
+                  Cancel booking
+                </button>
+              )}
               {view.status === 'CONFIRMED' && (
                 <button
                   type="button"
@@ -365,6 +413,89 @@ export default function Reservations({
                 onClick={confirmPayment}
               >
                 {saving ? 'Saving…' : 'Yes, payment received'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {cancelTarget && (
+        <Modal
+          title="Cancel unpaid reservation?"
+          subtitle="Releases reserved seats for new bookings"
+          onClose={() => !saving && setCancelTarget(null)}
+        >
+          <form className="modal-form" onSubmit={confirmCancellation}>
+            <p>
+              Cancelling booking{' '}
+              <strong>{String(cancelTarget.reservationId ?? cancelTarget.id)}</strong>{' '}
+              changes its status to CANCELLED and releases seats{' '}
+              <strong>{Array.isArray(cancelTarget.seatNumbers) ? cancelTarget.seatNumbers.join(', ') : '—'}</strong>.
+              Original amount ({money(cancelTarget.totalAmount)}) and seat history are preserved.
+            </p>
+            {actionError && (
+              <div className="reservation-action-error" role="alert">{actionError}</div>
+            )}
+            <label>
+              Cancellation reason (optional)
+              <input
+                maxLength={200}
+                placeholder="e.g. Customer requested cancellation"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+              />
+            </label>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setCancelTarget(null)}
+                disabled={saving}
+              >
+                Keep booking
+              </button>
+              <button type="submit" className="button button-danger" disabled={saving}>
+                {saving ? 'Cancelling…' : 'Yes, cancel booking'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showArchiveModal && (
+        <Modal
+          title="Archived payment & booking history"
+          subtitle="Preserved from permanently deleted/purged showtimes"
+          onClose={() => setShowArchiveModal(false)}
+        >
+          <div className="reservation-modal-body">
+            <div className="table-scroll">
+              <table className="simple-table compact">
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Movie</th>
+                    <th>Seats</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {archivedReservations.map((item) => (
+                    <tr key={item.reservationId}>
+                      <td>{item.customerName || 'Guest'}</td>
+                      <td>{item.movieTitle}</td>
+                      <td>{item.seatNumbers || '—'}</td>
+                      <td className="td-price">{money(item.totalAmount)}</td>
+                      <td><Badge status={item.status}>{item.status}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="outline-button" onClick={() => setShowArchiveModal(false)}>
+                Close
               </button>
             </div>
           </div>

@@ -6,11 +6,14 @@
  *   - AuthController:           POST /api/auth/register | POST /api/auth/login
  *   - CinemaProfileController:  GET, PUT /api/cinema/profile
  *   - MovieController:          GET, POST /api/movies | GET, PUT, DELETE /api/movies/{id}
+ *                               PATCH /api/movies/{id}/archive | POST /api/movies/{id}/purge
  *   - MoviePosterController:    GET, POST, PUT, DELETE /api/movies/{movieId}/poster
- *   - ShowtimeController:       GET, POST /api/showtimes | GET, PUT /api/showtimes/{id}
- *                               PATCH /api/showtimes/{id}/status | GET /api/showtimes/{id}/seats
+ *   - ShowtimeController:       GET, POST /api/showtimes | GET, PUT, DELETE /api/showtimes/{id}
+ *                               PATCH /api/showtimes/{id}/status | PATCH /api/showtimes/{id}/price
+ *                               GET /api/showtimes/{id}/seats
  *   - ReservationController:    GET /api/reservations | GET /api/reservations/{id}
- *                               PUT /api/reservations/{id}/paid
+ *                               PUT /api/reservations/{id}/paid | POST /api/reservations/{id}/cancel
+ *                               GET /api/reservations/archive
  *
  * In development, Vite proxies /api/* to Spring Boot on port 8082.
  * React never connects directly to Kafka, gRPC, or PostgreSQL.
@@ -45,16 +48,22 @@ export const API_PATHS = Object.freeze({
   register: '/api/auth/register',
   login: '/api/auth/login',
   movies: '/api/movies',
+  movieArchive: (id) => `/api/movies/${encodeURIComponent(id)}/archive`,
+  moviePurge: (id) => `/api/movies/${encodeURIComponent(id)}/purge`,
   showtimes: '/api/showtimes',
+  showtimeById: (id) => `/api/showtimes/${encodeURIComponent(id)}`,
   profile: '/api/cinema/profile',
   moviePoster: (id) => `/api/movies/${encodeURIComponent(id)}/poster`,
   showtimeSeats: (id) => `/api/showtimes/${encodeURIComponent(id)}/seats`,
   showtimeStatus: (id) => `/api/showtimes/${encodeURIComponent(id)}/status`,
+  showtimePrice: (id) => `/api/showtimes/${encodeURIComponent(id)}/price`,
   reservations: configuredApiPath(metaEnv.VITE_RESERVATIONS_LIST_PATH) || '/api/reservations',
+  archivedReservations: '/api/reservations/archive',
   markPaid: (id) => configuredPaidPath(
     metaEnv.VITE_RESERVATION_PAID_PATH_TEMPLATE || '/api/reservations/{id}/paid',
     id
   ),
+  cancelReservation: (id) => configuredPaidPath('/api/reservations/{id}/cancel', id),
   markPaidMethod: ['PUT', 'PATCH', 'POST'].includes(metaEnv.VITE_RESERVATION_PAID_METHOD)
     ? metaEnv.VITE_RESERVATION_PAID_METHOD
     : 'PUT',
@@ -319,6 +328,20 @@ export function showtimePayload(form) {
 }
 
 /**
+ * Validates UpdateShowtimePriceRequest payload for PATCH /api/showtimes/{id}/price.
+ */
+export function pricePayload(rawPrice) {
+  const price = Number(rawPrice);
+  if (!Number.isFinite(price) || price <= 0 || price > 99999999.99) {
+    throw new Error('Ticket price must be greater than zero and within 8 integer digits.');
+  }
+  if (Math.round(price * 100) !== price * 100) {
+    throw new Error('Ticket price can have at most 2 decimal places.');
+  }
+  return { price };
+}
+
+/**
  * Performs fast client-side poster checks before uploading.
  * MoviePosterService still validates real image bytes and dimensions server-side.
  */
@@ -411,7 +434,33 @@ export function isUpcomingShowtime(showDate, showTime, nowMs = Date.now()) {
   const time = String(showTime || '00:00').slice(0, 5);
   if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d\d:\d\d$/.test(time)) return false;
   const timestamp = Date.parse(`${day}T${time}:00+05:30`);
-  return !Number.isNaN(timestamp) && timestamp >= nowMs;
+  return !Number.isNaN(timestamp) && timestamp > nowMs;
+}
+
+/**
+ * Derives ShowtimeLifecycleStatus (UPCOMING, IN_PROGRESS, COMPLETED) in Asia/Colombo
+ * using backend-provided lifecycleStatus when available or showDate/showTime/endDate/endTime.
+ */
+export function deriveLifecycleStatus(showtime, nowMs = Date.now()) {
+  if (showtime?.lifecycleStatus) {
+    return String(showtime.lifecycleStatus).toUpperCase();
+  }
+  const day = String(showtime?.showDate || '').slice(0, 10);
+  const time = String(showtime?.showTime || '').slice(0, 5);
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d\d:\d\d$/.test(time)) return 'UPCOMING';
+  const startMs = Date.parse(`${day}T${time}:00+05:30`);
+  if (Number.isNaN(startMs)) return 'UPCOMING';
+  if (nowMs < startMs) return 'UPCOMING';
+
+  const endDay = String(showtime?.endDate || day).slice(0, 10);
+  const endTime = String(showtime?.endTime || '').slice(0, 5);
+  if (/^\d{4}-\d\d-\d\d$/.test(endDay) && /^\d\d:\d\d$/.test(endTime)) {
+    const endMs = Date.parse(`${endDay}T${endTime}:00+05:30`);
+    if (!Number.isNaN(endMs) && nowMs >= endMs) {
+      return 'COMPLETED';
+    }
+  }
+  return 'IN_PROGRESS';
 }
 
 /**
@@ -423,11 +472,18 @@ export function normalizeShowtime(s, movies = []) {
   const movie = movies.find((m) => String(m.id) === String(movieId));
   const totalSeats = s.totalSeats == null ? null : Number(s.totalSeats);
   const reservedSeats = Array.isArray(s.reservedSeats) ? s.reservedSeats.map(Number) : null;
+  const active = s.active ?? true;
+  const lifecycleStatus = deriveLifecycleStatus(s);
+  const bookable = s.bookable != null
+    ? Boolean(s.bookable)
+    : Boolean(active) && !movie?.archived && lifecycleStatus === 'UPCOMING';
+
   return {
     ...s,
     id: s.id ?? s.showtimeId,
     showtimeId: s.showtimeId ?? s.id,
     movieId,
+    movieArchived: Boolean(movie?.archived),
     title: s.title || s.movieTitle || s.movie?.title || movie?.title || 'Untitled movie',
     totalSeats,
     reservedSeats,
@@ -438,7 +494,9 @@ export function normalizeShowtime(s, movies = []) {
       : reservedSeats && totalSeats != null
         ? totalSeats - reservedSeats.length
         : null,
-    active: s.active ?? true,
+    active,
+    lifecycleStatus,
+    bookable,
   };
 }
 
@@ -484,6 +542,8 @@ export function mergeSeatAvailability(showtime, seats) {
         ? totalSeats - reserved.length
         : null,
     active: seats.active != null ? Boolean(seats.active) : showtime.active,
+    lifecycleStatus: seats.lifecycleStatus ? String(seats.lifecycleStatus).toUpperCase() : showtime.lifecycleStatus,
+    bookable: seats.bookable != null ? Boolean(seats.bookable) : showtime.bookable,
   };
 }
 
@@ -510,5 +570,6 @@ export function normalizeReservation(r) {
     totalAmount: r.totalAmount ?? r.total_amount ?? null,
     status: String(r.status ?? 'UNKNOWN').toUpperCase(),
     reason: r.reason ?? null,
+    cancelledAt: r.cancelledAt ?? null,
   };
 }

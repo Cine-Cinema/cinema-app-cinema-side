@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.time.LocalDateTime;
+
 /**
  * JPA entity representing a movie catalog entry in the {@code movie} table.
  *
@@ -32,6 +34,14 @@ public class Movie {
     /** Screening runtime in minutes; must be positive and is added to show start time to compute end time. */
     @Column(name = "duration_minutes", nullable = false)
     private int durationMinutes;
+
+    /** චිත්‍රපටය archive කර ඇත්නම් {@code true}; එවිට නව bookings සඳහා නොපෙන්වන නමුත් ඉතිහාසය සුරැකේ. */
+    @Column(name = "archived", nullable = false)
+    private boolean archived = false;
+
+    /** Archive කළ Colombo වේලාව (archive කර නොමැති නම් null). */
+    @Column(name = "archived_at")
+    private LocalDateTime archivedAt;
 
     /** Protected no-argument constructor required by JPA so Hibernate can instantiate proxies/rows via reflection. */
     protected Movie() {
@@ -69,5 +79,21 @@ public class Movie {
 
     public void setDurationMinutes(int durationMinutes) {
         this.durationMinutes = durationMinutes;
+    }
+
+    public boolean isArchived() {
+        return archived;
+    }
+
+    public void setArchived(boolean archived) {
+        this.archived = archived;
+    }
+
+    public LocalDateTime getArchivedAt() {
+        return archivedAt;
+    }
+
+    public void setArchivedAt(LocalDateTime archivedAt) {
+        this.archivedAt = archivedAt;
     }
 }

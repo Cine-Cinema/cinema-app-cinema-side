@@ -12,13 +12,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Utility Spring {@link Component} for writing {@link ApiErrorResponse} JSON directly
- * to a raw {@link HttpServletResponse}.
+ * Servlet filters (උදා: {@code JwtAuthenticationFilter}) සහ Spring Security handlers
+ * තුළදී ඇතිවන 401/403 දෝෂ JSON {@link ApiErrorResponse} ලෙස HTTP ප්‍රතිචාරයට ලියන utility class එකයි.
  *
- * <p>Why this exists separately from {@link GlobalExceptionHandler}: servlet filters and
- * Spring Security handlers (such as {@link com.cinemaapp.cinema.config.JwtAuthenticationFilter}
- * and {@link com.cinemaapp.cinema.config.SecurityConfig}) execute before Spring MVC reaches
- * any controller, so {@code @RestControllerAdvice} cannot intercept their errors.
+ * <p>{@link GlobalExceptionHandler} වෙත ළඟා වීමට පෙර Security filter chain එකේදී දෝෂ
+ * සිදුවන නිසා මෙම වෙනම writer එක අවශ්‍ය වේ.
  */
 @Component
 public class ApiErrorResponseWriter {

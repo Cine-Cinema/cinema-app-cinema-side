@@ -9,10 +9,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
-  CalendarDays, Plus, Info, Pencil, Power, Armchair, RotateCcw
+  CalendarDays, Plus, Info, Pencil, Power, Armchair, RotateCcw, Tag, Trash2
 } from 'lucide-react';
 import { Badge, ConfirmModal, EmptyState, Modal } from '../components/UI';
-import { money, niceDate, shortTime, showtimePayload } from '../lib/api';
+import { deriveLifecycleStatus, money, niceDate, pricePayload, shortTime, showtimePayload } from '../lib/api';
 
 const makeBlank = () => ({
   movieId: '',
@@ -23,17 +23,28 @@ const makeBlank = () => ({
   seatsPerRow: 10,
 });
 
+const LIFECYCLE_TABS = [
+  ['ALL', 'All screenings'],
+  ['UPCOMING', 'Upcoming'],
+  ['IN_PROGRESS', 'In progress'],
+  ['COMPLETED', 'Completed'],
+  ['INACTIVE', 'Manually inactive'],
+];
+
 export default function Showtimes({
   showtimes,
   movies,
   query,
   onSave,
   onToggle,
+  onUpdatePrice,
+  onDelete,
   notice,
 }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const [lifecycleFilter, setLifecycleFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('');
   const [movieFilter, setMovieFilter] = useState('ALL');
 
@@ -45,19 +56,39 @@ export default function Showtimes({
 
   const [toggleTarget, setToggleTarget] = useState(null);
   const [toggleError, setToggleError] = useState('');
+  const [priceTarget, setPriceTarget] = useState(null);
+  const [priceInput, setPriceInput] = useState('');
+  const [priceError, setPriceError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+
+  const enriched = useMemo(() => showtimes.map((s) => ({
+    ...s,
+    lifecycleStatus: deriveLifecycleStatus(s),
+  })), [showtimes]);
+
+  const tabCounts = useMemo(() => ({
+    ALL: enriched.length,
+    UPCOMING: enriched.filter((s) => s.lifecycleStatus === 'UPCOMING').length,
+    IN_PROGRESS: enriched.filter((s) => s.lifecycleStatus === 'IN_PROGRESS').length,
+    COMPLETED: enriched.filter((s) => s.lifecycleStatus === 'COMPLETED').length,
+    INACTIVE: enriched.filter((s) => !s.active).length,
+  }), [enriched]);
 
   const sorted = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return [...showtimes]
+    return [...enriched]
       .filter((s) => {
         const matchesQuery = !q ||
           `${s.title} ${s.showDate} ${s.showTime} ${s.showtimeId}`.toLowerCase().includes(q);
         const matchesDate = !dateFilter || String(s.showDate).slice(0, 10) === dateFilter;
         const matchesMovie = movieFilter === 'ALL' || String(s.movieId) === movieFilter;
-        return matchesQuery && matchesDate && matchesMovie;
+        const matchesLifecycle = lifecycleFilter === 'ALL'
+          || (lifecycleFilter === 'INACTIVE' ? !s.active : s.lifecycleStatus === lifecycleFilter);
+        return matchesQuery && matchesDate && matchesMovie && matchesLifecycle;
       })
       .sort((a, b) => `${a.showDate} ${a.showTime}`.localeCompare(`${b.showDate} ${b.showTime}`));
-  }, [showtimes, query, dateFilter, movieFilter]);
+  }, [enriched, query, dateFilter, movieFilter, lifecycleFilter]);
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
@@ -126,12 +157,51 @@ export default function Showtimes({
     }
   }
 
+  async function savePrice(event) {
+    event.preventDefault();
+    if (!priceTarget || !onUpdatePrice || busy) return;
+    setPriceError('');
+    try {
+      pricePayload(priceInput);
+    } catch (error) {
+      setPriceError(error.message);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await onUpdatePrice(priceTarget, priceInput);
+      setPriceTarget(null);
+    } catch (error) {
+      setPriceError(error.message || 'Unable to update price.');
+      notice(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDeleteShowtime() {
+    if (!deleteTarget || !onDelete || busy) return;
+    setBusy(true);
+    setDeleteError('');
+    try {
+      await onDelete(deleteTarget);
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(error.message || 'Unable to delete showtime.');
+      notice(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const schedulableMovies = useMemo(() => movies.filter((m) => !m.archived), [movies]);
   const editingHasCommittedSeats = Array.isArray(editing?.reservedSeats) &&
     editing.reservedSeats.length > 0;
   const highestReservedSeat = editingHasCommittedSeats
     ? Math.max(...editing.reservedSeats)
     : 0;
-  const filtersActive = Boolean(dateFilter || movieFilter !== 'ALL');
+  const filtersActive = Boolean(dateFilter || movieFilter !== 'ALL' || lifecycleFilter !== 'ALL');
 
   return (
     <>
@@ -155,6 +225,19 @@ export default function Showtimes({
             and protects schedule, price, and row layout once tickets are confirmed.
           </span>
         </div>
+      </div>
+
+      <div className="filter-tabs" role="group" aria-label="Filter showtimes by lifecycle status">
+        {LIFECYCLE_TABS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={lifecycleFilter === key ? 'selected' : ''}
+            onClick={() => setLifecycleFilter(key)}
+          >
+            {label} <span>{tabCounts[key]}</span>
+          </button>
+        ))}
       </div>
 
       <div className="showtime-filters">
@@ -184,7 +267,7 @@ export default function Showtimes({
           <button
             type="button"
             className="outline-button filter-reset"
-            onClick={() => { setDateFilter(''); setMovieFilter('ALL'); }}
+            onClick={() => { setDateFilter(''); setMovieFilter('ALL'); setLifecycleFilter('ALL'); }}
           >
             <RotateCcw size={15} /> Reset filters
           </button>
@@ -242,9 +325,24 @@ export default function Showtimes({
                         </div>
                       </td>
                       <td data-label="Status">
-                        <Badge status={s.active ? 'active' : 'inactive'}>
-                          {s.active ? 'Active' : 'Inactive'}
-                        </Badge>
+                        <div className="showtime-status-stack">
+                          <Badge status={s.lifecycleStatus}>
+                            {s.lifecycleStatus === 'IN_PROGRESS'
+                              ? 'In progress'
+                              : s.lifecycleStatus === 'COMPLETED'
+                                ? 'Completed'
+                                : 'Upcoming'}
+                          </Badge>
+                          <Badge status={s.bookable ? 'bookable' : 'inactive'}>
+                            {s.bookable
+                              ? 'Bookable'
+                              : !s.active
+                                ? 'Manually inactive'
+                                : s.movieArchived
+                                  ? 'Movie archived'
+                                  : 'Booking closed'}
+                          </Badge>
+                        </div>
                       </td>
                       <td data-label="Actions">
                         <div className="showtime-row-actions">
@@ -258,6 +356,22 @@ export default function Showtimes({
                           >
                             <Pencil size={17} />
                           </button>
+                          {onUpdatePrice && s.lifecycleStatus === 'UPCOMING' && (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              title="Update ticket price"
+                              aria-label={`Update price for showtime ${s.showtimeId}`}
+                              onClick={() => {
+                                setPriceError('');
+                                setPriceInput(String(s.price ?? ''));
+                                setPriceTarget(s);
+                              }}
+                              disabled={busy}
+                            >
+                              <Tag size={17} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="icon-button"
@@ -277,6 +391,18 @@ export default function Showtimes({
                           >
                             <Armchair size={17} />
                           </button>
+                          {onDelete && s.lifecycleStatus === 'COMPLETED' && (
+                            <button
+                              type="button"
+                              className="icon-button delete-icon"
+                              title="Permanently delete completed showtime"
+                              aria-label={`Delete showtime ${s.showtimeId}`}
+                              onClick={() => { setDeleteError(''); setDeleteTarget(s); }}
+                              disabled={busy}
+                            >
+                              <Trash2 size={17} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -324,8 +450,10 @@ export default function Showtimes({
                 onChange={(e) => setForm({ ...form, movieId: e.target.value })}
               >
                 <option value="">Choose a movie</option>
-                {movies.map((movie) => (
-                  <option value={movie.id} key={movie.id}>{movie.title}</option>
+                {(editing ? movies : schedulableMovies).map((movie) => (
+                  <option value={movie.id} key={movie.id}>
+                    {movie.title}{movie.archived ? ' (Archived)' : ''}
+                  </option>
                 ))}
               </select>
             </label>
@@ -421,13 +549,74 @@ export default function Showtimes({
           subtitle={`${toggleTarget.title} · ${niceDate(toggleTarget.showDate)} ${shortTime(toggleTarget.showTime)}`}
           message={toggleTarget.active
             ? 'New customer reservations will be blocked while this screening is inactive.'
-            : 'Re-enables customer bookings for this screening (past showtimes cannot be reactivated).'}
+            : 'Re-enables customer bookings for this screening (past showtimes and archived movies cannot be reactivated).'}
           confirmLabel={toggleTarget.active ? 'Deactivate' : 'Activate'}
           danger={toggleTarget.active}
           busy={busy}
           error={toggleError}
           onConfirm={confirmStatusChange}
           onCancel={() => setToggleTarget(null)}
+        />
+      )}
+
+      {priceTarget && (
+        <Modal
+          title="Update ticket price"
+          subtitle={`${priceTarget.title} · ${niceDate(priceTarget.showDate)} ${shortTime(priceTarget.showTime)}`}
+          onClose={() => !busy && setPriceTarget(null)}
+        >
+          <form className="modal-form" onSubmit={savePrice}>
+            {priceError && (
+              <div className="reservation-action-error" role="alert">{priceError}</div>
+            )}
+            <div className="form-note">
+              <Info size={17} />
+              <span>
+                Existing CONFIRMED and PAID reservations keep their original booked total.
+                Only new reservations placed afterward use this updated price.
+              </span>
+            </div>
+            <label>
+              New ticket price (Rs.) <span>*</span>
+              <input
+                autoFocus
+                type="number"
+                min="0.01"
+                max="99999999.99"
+                step="0.01"
+                required
+                value={priceInput}
+                onChange={(e) => setPriceInput(e.target.value)}
+              />
+            </label>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="outline-button"
+                disabled={busy}
+                onClick={() => setPriceTarget(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="button button-primary" disabled={busy}>
+                {busy ? 'Updating…' : 'Update price'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {deleteTarget && (
+        <ConfirmModal
+          title="Permanently delete completed showtime?"
+          subtitle={`Showtime #${deleteTarget.showtimeId} · ${deleteTarget.title}`}
+          message="Removes this completed showtime permanently while preserving any PAID, CANCELLED, or REJECTED records in reservation_archive. Blocked if unsettled CONFIRMED bookings exist."
+          confirmLabel="Yes, delete permanently"
+          danger
+          busy={busy}
+          error={deleteError}
+          onConfirm={confirmDeleteShowtime}
+          onCancel={() => setDeleteTarget(null)}
         />
       )}
     </>

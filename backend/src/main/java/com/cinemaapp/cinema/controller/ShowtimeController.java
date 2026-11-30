@@ -2,13 +2,19 @@ package com.cinemaapp.cinema.controller;
 
 import com.cinemaapp.cinema.dto.ShowtimeRequest;
 import com.cinemaapp.cinema.dto.ShowtimeResponse;
+import com.cinemaapp.cinema.dto.ShowtimeSeatAvailabilityResponse;
+import com.cinemaapp.cinema.dto.UpdateShowtimePriceRequest;
+import com.cinemaapp.cinema.dto.UpdateShowtimeStatusRequest;
+import com.cinemaapp.cinema.service.CatalogCleanupService;
 import com.cinemaapp.cinema.service.ShowtimeService;
 
 import jakarta.validation.Valid;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,28 +24,34 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PutMapping;
-import com.cinemaapp.cinema.dto.UpdateShowtimeStatusRequest;
 import org.springframework.web.bind.annotation.PatchMapping;
-import com.cinemaapp.cinema.dto.ShowtimeSeatAvailabilityResponse;
 
 import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Protected REST controller for scheduling, querying, updating, toggling, and inspecting
- * seat availability of movie showtimes.
- *
- * <p>All endpoints under {@code /api/showtimes} require JWT authentication and delegate
- * validation and business rules to {@link ShowtimeService}.
+ * Protected REST controller for scheduling, querying, updating, toggling, deleting,
+ * and inspecting seat availability of movie showtimes.
  */
 @RestController
 @RequestMapping("/api/showtimes")
 public class ShowtimeController {
 
     private final ShowtimeService showtimeService;
+    private final CatalogCleanupService catalogCleanupService;
 
+    /** Legacy MVC tests සඳහා backward-compatible constructor. */
     public ShowtimeController(ShowtimeService showtimeService) {
+        this(showtimeService, null);
+    }
+
+    @Autowired
+    public ShowtimeController(
+            ShowtimeService showtimeService,
+            CatalogCleanupService catalogCleanupService
+    ) {
         this.showtimeService = showtimeService;
+        this.catalogCleanupService = catalogCleanupService;
     }
 
     /**
@@ -148,6 +160,23 @@ public class ShowtimeController {
     }
 
     /**
+     * Future showtime එකක ticket මිල පමණක් ආරක්ෂිතව වෙනස් කරයි ({@code PATCH}).
+     *
+     * @param id      showtime ID එක
+     * @param request වලංගු නව ticket මිල අඩංගු payload එක
+     * @return HTTP 200 OK සමඟ යාවත්කාලීන වූ {@link ShowtimeResponse}
+     */
+    @PatchMapping("/{id}/price")
+    public ResponseEntity<ShowtimeResponse> updateShowtimePrice(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateShowtimePriceRequest request
+    ) {
+        ShowtimeResponse response =
+                showtimeService.updateShowtimePrice(id, request.getPrice());
+        return ResponseEntity.ok(response);
+    }
+
+    /**
      * Returns live seat capacity, layout, reserved seat numbers, and remaining available seats
      * for a specific showtime.
      *
@@ -163,6 +192,19 @@ public class ShowtimeController {
                 showtimeService.getSeatAvailability(id);
 
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * සම්පූර්ණ වූ සහ unsettled bookings නොමැති showtime එකක් ස්ථිරව මකා දමයි
+     * (historical payment/booking දත්ත {@code reservation_archive} හි සුරකී).
+     *
+     * @param id showtime ID එක
+     * @return HTTP 204 No Content
+     */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteShowtime(@PathVariable Long id) {
+        catalogCleanupService.deleteShowtime(id);
+        return ResponseEntity.noContent().build();
     }
 
 }

@@ -1,54 +1,93 @@
 package com.cinemaapp.cinema.service;
 
+import com.cinemaapp.cinema.config.TimeConfig;
 import com.cinemaapp.cinema.dto.MovieRequest;
 import com.cinemaapp.cinema.dto.MovieResponse;
 import com.cinemaapp.cinema.entity.Movie;
+import com.cinemaapp.cinema.entity.Showtime;
 import com.cinemaapp.cinema.exception.ResourceNotFoundException;
+import com.cinemaapp.cinema.kafka.CatalogRefreshRequestedEvent;
 import com.cinemaapp.cinema.repository.MovieImageRepository;
 import com.cinemaapp.cinema.repository.MovieRepository;
+import com.cinemaapp.cinema.repository.ShowtimeRepository;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Service layer managing CRUD operations for the cinema's movie catalog.
- *
- * Coordinates MovieRepository for movie metadata and MovieImageRepository
- * to enrich responses with posterUrl whenever a movie has an uploaded poster.
- *
- * All managers operate on the same shared movie catalog.
+ * චිත්‍රපට නාමාවලිය (Movie catalog) CRUD, archive/unarchive, සහ catalog refresh
+ * මෙහෙයුම් කළමනාකරණය කරන Service පන්තියයි.
  */
 @Service
 public class MovieService {
 
     private final MovieRepository movieRepository;
-
     private final MovieImageRepository movieImageRepository;
-
     private final MovieCatalogRefreshService movieCatalogRefreshService;
+    private final ShowtimeRepository showtimeRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
-    /**
-     * Constructor dependency injection.
-     */
+    /** Legacy unit tests සඳහා backward-compatible constructor. */
     public MovieService(
             MovieRepository movieRepository,
             MovieImageRepository movieImageRepository,
             MovieCatalogRefreshService movieCatalogRefreshService
     ) {
-        this.movieRepository = movieRepository;
-        this.movieImageRepository = movieImageRepository;
-        this.movieCatalogRefreshService = movieCatalogRefreshService;
+        this(
+                movieRepository,
+                movieImageRepository,
+                movieCatalogRefreshService,
+                null,
+                null,
+                Clock.system(TimeConfig.CINEMA_TIME_ZONE)
+        );
     }
 
     /**
-     * Returns all movies with their poster URLs, if present.
+     * Spring constructor dependency injection.
      */
-    public List<MovieResponse> getAllMovies() {
+    @Autowired
+    public MovieService(
+            MovieRepository movieRepository,
+            MovieImageRepository movieImageRepository,
+            MovieCatalogRefreshService movieCatalogRefreshService,
+            ShowtimeRepository showtimeRepository,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
+        this.movieRepository = movieRepository;
+        this.movieImageRepository = movieImageRepository;
+        this.movieCatalogRefreshService = movieCatalogRefreshService;
+        this.showtimeRepository = showtimeRepository;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
+    }
 
-        return movieRepository.findAll()
-                .stream()
+    /**
+     * Returns all movies (or filtered by archived status) with poster URLs.
+     */
+    @Transactional(readOnly = true)
+    public List<MovieResponse> getAllMovies() {
+        return getAllMovies(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MovieResponse> getAllMovies(Boolean archived) {
+        List<Movie> movies = archived == null
+                ? movieRepository.findAll(Sort.by("id"))
+                : movieRepository.findByArchivedOrderByIdAsc(archived);
+
+        return movies.stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -130,6 +169,60 @@ public class MovieService {
     }
 
     /**
+     * චිත්‍රපටයක් archive හෝ unarchive කරයි.
+     *
+     * <p>Archive කරන විට ({@code archived = true}):
+     * <ul>
+     *   <li>දැනට {@code active = true} පවතින showtimes lock කර {@code active = false} බවට පත් කර
+     *       Kafka {@code cinema.catalog} හරහා update යවයි.</li>
+     *   <li>පවතින customer bookings ({@code CONFIRMED}/{@code PAID}) කිසිවිටෙකත් අවලංගු නොකරයි.</li>
+     * </ul>
+     *
+     * <p>Unarchive කරන විට ({@code archived = false}) පැරණි showtimes ස්වයංක්‍රීයව activate නොකරයි;
+     * Manager හට අවශ්‍ය නම් වෙනම activate හෝ නව showtimes schedule කළ හැක.
+     */
+    @Transactional
+    public MovieResponse archiveMovie(Long id, boolean archived) {
+        Movie movie = movieRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Movie not found with id: " + id
+                ));
+
+        if (movie.isArchived() == archived) {
+            return toResponse(movie);
+        }
+
+        movie.setArchived(archived);
+        movie.setArchivedAt(archived ? LocalDateTime.now(clock) : null);
+        Movie savedMovie = movieRepository.saveAndFlush(movie);
+
+        if (archived && showtimeRepository != null) {
+            List<Showtime> showtimes =
+                    showtimeRepository.findByMovieIdOrderByShowDateAscShowTimeAsc(id);
+
+            for (Showtime showtime : showtimes) {
+                if (!showtime.isActive()) {
+                    continue;
+                }
+                Showtime lockedShowtime = showtimeRepository
+                        .findByIdForUpdate(showtime.getId())
+                        .orElse(null);
+                if (lockedShowtime != null && lockedShowtime.isActive()) {
+                    lockedShowtime.setActive(false);
+                    showtimeRepository.saveAndFlush(lockedShowtime);
+                    if (eventPublisher != null) {
+                        eventPublisher.publishEvent(
+                                new CatalogRefreshRequestedEvent(lockedShowtime.getId())
+                        );
+                    }
+                }
+            }
+        }
+
+        return toResponse(savedMovie);
+    }
+
+    /**
      * Deletes a movie.
      *
      * Existing database foreign-key constraints protect
@@ -185,7 +278,9 @@ public class MovieService {
                 movie.getId(),
                 movie.getTitle(),
                 movie.getDescription(),
-                movie.getDurationMinutes()
+                movie.getDurationMinutes(),
+                movie.isArchived(),
+                movie.getArchivedAt()
         );
 
         return attachPosterUrl(response);

@@ -18,9 +18,9 @@ import java.util.Map;
 /**
  * Centralized exception handler for all REST controllers in the application.
  *
- * <p>{@link RestControllerAdvice} combines {@code @ControllerAdvice} and {@code @ResponseBody},
- * allowing methods annotated with {@link ExceptionHandler} to catch exceptions thrown from
- * controllers or services and return clean JSON responses instead of default stack traces.
+ * <p>Controllers හෝ Services වලින් විසිවන exceptions (Bean Validation, 404 Not Found,
+ * DB constraint 409 Conflict, 400 Invalid JSON, {@link ResponseStatusException}) අල්ලා
+ * stack traces නොපෙන්වා පිරිසිදු JSON ප්‍රතිචාර ලබා දෙයි.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {

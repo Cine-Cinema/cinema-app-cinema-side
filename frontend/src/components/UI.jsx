@@ -12,13 +12,15 @@ import { money, niceDate } from '../lib/api';
  */
 export function Badge({ status, children }) {
   const key = String(status || children || 'neutral').toLowerCase();
-  const klass = key === 'paid' || key === 'active'
+  const klass = key === 'paid' || key === 'active' || key === 'bookable'
     ? 'success'
-    : key === 'confirmed'
+    : key === 'confirmed' || key === 'upcoming'
       ? 'info'
-      : key === 'rejected' || key === 'inactive'
-        ? 'danger'
-        : 'neutral';
+      : key === 'in_progress'
+        ? 'warning'
+        : key === 'rejected' || key === 'inactive' || key === 'cancelled'
+          ? 'danger'
+          : 'neutral';
   return (
     <span className={`badge ${klass}`}>
       <span className="badge-dot" aria-hidden="true" />
@@ -230,7 +232,7 @@ export function ReservationStatus({ r }) {
  * Renders one reservation row.
  * Desktop renders as a table row; <= 700px CSS turns it into a labeled mobile card via data-label.
  */
-export function ReservationRow({ r, onPay, onView, canPay, paying = false }) {
+export function ReservationRow({ r, onPay, onCancel, onView, canPay, paying = false }) {
   const seats = r.seatNumbers ?? r.seats;
   const id = r.id ?? r.reservationId;
   const status = String(r.status || 'UNKNOWN').toUpperCase();
@@ -243,7 +245,11 @@ export function ReservationRow({ r, onPay, onView, canPay, paying = false }) {
       </td>
       <td data-label="Movie">{r.movieTitle || r.title || `Showtime #${r.showtimeId ?? '—'}`}</td>
       <td data-label="Showtime">#{r.showtimeId ?? '—'}</td>
-      <td data-label="Seats">{Array.isArray(seats) ? seats.join(', ') || '—' : 'Unavailable'}</td>
+      <td data-label="Seats">
+        {Array.isArray(seats)
+          ? (seats.length ? `${seats.join(', ')}${status === 'CANCELLED' ? ' (released)' : ''}` : '—')
+          : 'Unavailable'}
+      </td>
       <td data-label="Amount" className="td-price">{money(r.totalAmount)}</td>
       <td data-label="Status"><ReservationStatus r={r} /></td>
       <td data-label="Actions" className="reservation-row-actions">
@@ -256,6 +262,16 @@ export function ReservationRow({ r, onPay, onView, canPay, paying = false }) {
             onClick={() => onPay(r)}
           >
             {paying ? 'Saving…' : 'Mark paid'}
+          </button>
+        )}
+        {status === 'CONFIRMED' && onCancel && (
+          <button
+            type="button"
+            disabled={paying}
+            className="table-link cancel-res-link"
+            onClick={() => onCancel(r)}
+          >
+            Cancel
           </button>
         )}
       </td>

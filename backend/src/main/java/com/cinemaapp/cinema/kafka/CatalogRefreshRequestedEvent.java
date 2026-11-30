@@ -1,15 +1,12 @@
 package com.cinemaapp.cinema.kafka;
 
 /**
- * Internal Spring application event.
+ * අභ්‍යන්තර Spring application event record එකකි ({@code ApplicationEventPublisher} හරහා යවනු ලැබේ).
  *
- * Requests a catalog refresh for one showtime.
- *
- * This is NOT a Kafka message and is not part of
- * the shared Cinema/Fan JSON contract.
- *
- * It only tells our Cinema application which
- * showtime needs a new catalog snapshot.
+ * <p>නිශ්චිත {@code showtimeId} එකක් සඳහා {@code cinema.catalog} වෙත නව Kafka
+ * snapshot එකක් යැවිය යුතු බව දන්වයි. මෙය DB transaction එක <b>commit වූ පසු</b>
+ * පමණක් {@link CatalogAfterCommitListener} මඟින් ක්‍රියාත්මක කෙරේ.
+ * (මෙය Kafka message එකක් හෝ shared JSON contract එකේ කොටසක් නොවේ.)
  */
 public record CatalogRefreshRequestedEvent(
         Long showtimeId

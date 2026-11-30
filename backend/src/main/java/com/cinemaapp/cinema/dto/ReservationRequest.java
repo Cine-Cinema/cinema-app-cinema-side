@@ -1,5 +1,7 @@
 package com.cinemaapp.cinema.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -7,15 +9,16 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Represents a reservation request received from the Fan backend.
+ * Fan backend එකෙන් ලැබෙන reservation request DTO එකයි.
  *
- * The Fan backend generates the reservation ID.
- * The Cinema backend validates the requested showtime and seats.
- *
- * Ticket prices are intentionally NOT accepted from the Fan backend.
+ * <p>Cinema backend එක මිල හා ආසන වලංගුතාවයේ අවසන් තීරකයා (authoritative source) වේ.
+ * Optional {@code expectedPrice} field එක ලබා දුන් විට පමණක්, customer දුටු මිල හා
+ * Cinema database මිල නොගැළපේ නම් stale-price booking ප්‍රතික්ෂේප කරයි; null නම්
+ * පවතින කොන්ත්‍රාත්තුව ලෙසම ක්‍රියා කරයි.
  */
 public class ReservationRequest {
 
@@ -40,6 +43,23 @@ public class ReservationRequest {
 
     @NotEmpty
     private List<@NotNull @Positive Integer> seatNumbers;
+
+    /**
+     * Backward-compatible optional field: Fan UI හි customer දුටු ඒකක ticket මිල.
+     * Cinema විසින් totalAmount ගණනය කිරීමට කිසිවිටෙකත් මෙය භාවිත නොකරයි; මිල වෙනස් වී ඇත්දැයි
+     * තහවුරු කිරීමට (stale-price protection) පමණක් යොදාගනී.
+     */
+    @DecimalMin(
+            value = "0.00",
+            inclusive = false,
+            message = "Expected price must be greater than zero"
+    )
+    @Digits(
+            integer = 8,
+            fraction = 2,
+            message = "Expected price must have at most 8 integer digits and 2 decimal places"
+    )
+    private BigDecimal expectedPrice;
 
     public ReservationRequest() {
     }
@@ -82,5 +102,13 @@ public class ReservationRequest {
 
     public void setSeatNumbers(List<Integer> seatNumbers) {
         this.seatNumbers = seatNumbers;
+    }
+
+    public BigDecimal getExpectedPrice() {
+        return expectedPrice;
+    }
+
+    public void setExpectedPrice(BigDecimal expectedPrice) {
+        this.expectedPrice = expectedPrice;
     }
 }

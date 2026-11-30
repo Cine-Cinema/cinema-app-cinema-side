@@ -15,10 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Protected REST controller for reading and updating the logged-in cinema's profile.
  *
- * <p>Requires a valid JWT Bearer token. Instead of taking a cinema ID in the URL path,
- * both endpoints read {@code cinemaId} directly from Spring Security's
- * {@link AuthenticationPrincipal}, which {@code JwtAuthenticationFilter} populates from
- * the verified JWT subject so callers can only view or modify their own account.
+ * <p>JWT token එකේ ඇති {@link AuthenticationPrincipal} ({@code cinemaId}) මඟින්
+ * පමණක් ගිණුම හඳුනාගන්නා බැවින් වෙනත් ගිණුමක තොරතුරු බැලීමට හෝ වෙනස් කිරීමට නොහැක.
  */
 @RestController
 @RequestMapping("/api/cinema/profile")

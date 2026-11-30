@@ -17,9 +17,9 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 /**
  * Central Spring Security configuration for the stateless JWT-based REST API.
  *
- * <p>{@link EnableWebSecurity} activates Spring Security's web filter chain, allowing this
- * class to define which endpoints are public, how JWTs are validated, and how security
- * errors are formatted as JSON.
+ * <p>Stateless JWT ආරක්ෂණ දාමය ({@link SecurityFilterChain}) සකසන ප්‍රධාන පන්තියයි.
+ * මෙහිදී පොදු (public) endpoints සහ JWT අවශ්‍ය (protected) endpoints වෙන් කර,
+ * 401/403 දෝෂ JSON ආකාරයෙන් ආපසු යවයි.
  */
 @Configuration
 @EnableWebSecurity

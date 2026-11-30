@@ -95,4 +95,32 @@ public class CatalogAfterCommitListener {
             );
         }
     }
+
+    /**
+     * Showtime එකක් database එකෙන් ස්ථිරව මකා දැමූ පසු (commit වූ අනතුරුව)
+     * {@code buildSnapshot} call නොකර deletion tombstone listener ක්‍රියාත්මක කරයි.
+     */
+    @TransactionalEventListener(
+            phase = TransactionPhase.AFTER_COMMIT
+    )
+    public void onCatalogShowtimeDeleted(
+            CatalogShowtimeDeletedEvent event
+    ) {
+        try {
+            boolean published =
+                    catalogKafkaProducer.publishDeletionTombstone(event.showtimeId());
+            if (published) {
+                logger.info(
+                        "Automatic catalog deletion tombstone published for showtimeId={}",
+                        event.showtimeId()
+                );
+            }
+        } catch (Exception exception) {
+            logger.error(
+                    "Catalog deletion tombstone failed AFTER database commit. showtimeId={}",
+                    event.showtimeId(),
+                    exception
+            );
+        }
+    }
 }

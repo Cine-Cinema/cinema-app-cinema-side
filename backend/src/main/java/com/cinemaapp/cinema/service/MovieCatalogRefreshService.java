@@ -13,13 +13,10 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * Requests catalog refreshes for every showtime
- * associated with a movie.
+ * චිත්‍රපටයක metadata හෝ poster වෙනස් වූ විට, එම චිත්‍රපටයට අයත් සියලුම showtimes
+ * සඳහා {@link CatalogRefreshRequestedEvent} නිකුත් කරන Service පන්තියයි.
  *
- * This service does not publish directly to Kafka.
- *
- * Call it from within an existing Spring-managed
- * database transaction.
+ * <p>පවතින Spring transaction එක ඇතුළත call කළ විට පමණක් commit වූ පසු Kafka publish වේ.
  */
 @Service
 public class MovieCatalogRefreshService {

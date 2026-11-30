@@ -45,9 +45,9 @@ export default function Dashboard({
   const confirmedBookings = reservations.filter((r) => String(r.status).toUpperCase() === 'CONFIRMED');
   const paidRevenue = paidBookings.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0);
 
-  // Upcoming screenings are evaluated against Asia/Colombo wall-clock time.
+  // Upcoming screenings are evaluated against backend lifecycleStatus or Asia/Colombo wall-clock time.
   const upcoming = useMemo(() => showtimes
-    .filter((s) => isUpcomingShowtime(s.showDate, s.showTime))
+    .filter((s) => (s.lifecycleStatus ? s.lifecycleStatus === 'UPCOMING' : isUpcomingShowtime(s.showDate, s.showTime)))
     .filter((s) => !normalizedQuery ||
       `${s.title || ''} ${s.showDate || ''} ${s.showTime || ''}`.toLowerCase().includes(normalizedQuery))
     .sort((a, b) => `${a.showDate}T${a.showTime}`.localeCompare(`${b.showDate}T${b.showTime}`))

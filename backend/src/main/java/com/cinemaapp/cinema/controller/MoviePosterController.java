@@ -19,9 +19,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 /**
  * REST controller managing movie poster uploads, replacements, deletions, and public retrieval.
  *
- * <p>Write operations ({@code POST}, {@code PUT}, {@code DELETE}) require authentication,
- * whereas {@code GET /api/movies/{movieId}/poster} is permitted publicly in
- * {@link com.cinemaapp.cinema.config.SecurityConfig} so browsers can load poster images directly.
+ * <p>Poster upload/replace/delete සඳහා Manager JWT අවශ්‍ය වන අතර, {@code GET /api/movies/{movieId}/poster}
+ * endpoint එක Fan/Cinema browsers වල {@code <img>} tags සඳහා පොදුවේ ({@code permitAll}) විවෘත වේ.
  */
 @RestController
 @RequestMapping("/api/movies")

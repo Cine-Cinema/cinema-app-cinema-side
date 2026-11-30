@@ -1,5 +1,6 @@
 package com.cinemaapp.cinema.kafka;
 
+import com.cinemaapp.cinema.dto.ReservationCancellationResult;
 import com.cinemaapp.cinema.dto.ReservationResultResponse;
 import com.cinemaapp.cinema.enums.ReservationStatus;
 
@@ -123,6 +124,51 @@ public class ReservationResultProducer {
             // Do not pretend publication succeeded.
             throw new IllegalStateException(
                     "Could not confirm Kafka reservation result publication",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * Customer cancellation ඉල්ලීමක තීරණය {@code reservation.results} topic එකට publish කරයි.
+     *
+     * <p>වැදගත්: {@code REJECTED} status එක overwrite නොකර {@code action="CANCEL"} සහ
+     * {@code outcome="ACCEPTED" | "REJECTED"} සමඟ සැබෑ authoritative {@code status}
+     * ({@code CANCELLED} හෝ {@code PAID}) යවයි.
+     */
+    public void publishCancellationResult(ReservationCancellationResult result) {
+        if (result == null || result.getReservationId() == null) {
+            throw new IllegalArgumentException("Cancellation result and reservationId are required");
+        }
+
+        String jsonMessage = jsonMapper.writeValueAsString(result);
+
+        try {
+            SendResult<String, String> sendResult =
+                    kafkaTemplate.send(
+                            RESULT_TOPIC,
+                            result.getReservationId(),
+                            jsonMessage
+                    ).get(15, TimeUnit.SECONDS);
+
+            logger.info(
+                    "Reservation cancellation result published: id={}, outcome={}, status={}, topic={}, partition={}, offset={}",
+                    result.getReservationId(),
+                    result.getOutcome(),
+                    result.getStatus(),
+                    RESULT_TOPIC,
+                    sendResult.getRecordMetadata().partition(),
+                    sendResult.getRecordMetadata().offset()
+            );
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                    "Interrupted while publishing reservation cancellation result",
+                    exception
+            );
+        } catch (ExecutionException | TimeoutException exception) {
+            throw new IllegalStateException(
+                    "Could not confirm Kafka reservation cancellation result publication",
                     exception
             );
         }

@@ -1,15 +1,18 @@
 package com.cinemaapp.cinema.dto;
 
+import com.cinemaapp.cinema.enums.ShowtimeLifecycleStatus;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * Response DTO representing a scheduled showtime returned by {@code ShowtimeController}.
+ * ShowtimeController මඟින් REST API client (React Manager UI) වෙත ආපසු යවන Showtime DTO එකයි.
  *
- * <p>Combines fields from {@link com.cinemaapp.cinema.entity.Showtime} with the associated
- * movie's title and calculated {@code endDate}/{@code endTime} (so clients know when the
- * hall frees up, even for screenings that cross midnight).
+ * <p>{@link com.cinemaapp.cinema.entity.Showtime} entity හි දත්ත, චිත්‍රපටයේ නම,
+ * ගණනය කළ {@code endDate}/{@code endTime}, කාලානුරූපී {@code lifecycleStatus}
+ * ({@code UPCOMING}, {@code IN_PROGRESS}, {@code COMPLETED}), සහ සැබෑවටම ප්‍රවේශපත්‍ර
+ * වෙන්කළ හැකිද යන්න දැක්වෙන {@code bookable} අගය මෙහි අඩංගු වේ.
  */
 public class ShowtimeResponse {
 
@@ -29,7 +32,12 @@ public class ShowtimeResponse {
     private final Integer seatsPerRow;
 
     private final boolean active;
+    private final ShowtimeLifecycleStatus lifecycleStatus;
+    private final boolean bookable;
 
+    /**
+     * Backward-compatible constructor (lifecycleStatus සහ bookable පසුව compute නොකරන legacy callers සඳහා).
+     */
     public ShowtimeResponse(
             Long id,
             Long movieId,
@@ -43,6 +51,38 @@ public class ShowtimeResponse {
             Integer seatsPerRow,
             boolean active
     ) {
+        this(
+                id,
+                movieId,
+                movieTitle,
+                showDate,
+                showTime,
+                endDate,
+                endTime,
+                price,
+                totalSeats,
+                seatsPerRow,
+                active,
+                ShowtimeLifecycleStatus.UPCOMING,
+                active
+        );
+    }
+
+    public ShowtimeResponse(
+            Long id,
+            Long movieId,
+            String movieTitle,
+            LocalDate showDate,
+            LocalTime showTime,
+            LocalDate endDate,
+            LocalTime endTime,
+            BigDecimal price,
+            Integer totalSeats,
+            Integer seatsPerRow,
+            boolean active,
+            ShowtimeLifecycleStatus lifecycleStatus,
+            boolean bookable
+    ) {
         this.id = id;
         this.movieId = movieId;
         this.movieTitle = movieTitle;
@@ -54,6 +94,8 @@ public class ShowtimeResponse {
         this.totalSeats = totalSeats;
         this.seatsPerRow = seatsPerRow;
         this.active = active;
+        this.lifecycleStatus = lifecycleStatus;
+        this.bookable = bookable;
     }
 
     public Long getId() {
@@ -98,5 +140,13 @@ public class ShowtimeResponse {
 
     public boolean isActive() {
         return active;
+    }
+
+    public ShowtimeLifecycleStatus getLifecycleStatus() {
+        return lifecycleStatus;
+    }
+
+    public boolean isBookable() {
+        return bookable;
     }
 }
