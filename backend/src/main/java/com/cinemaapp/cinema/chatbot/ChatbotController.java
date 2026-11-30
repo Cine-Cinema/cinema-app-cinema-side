@@ -65,5 +65,21 @@ public class ChatbotController {
     public record ChatRequest(String message) {}
 
     // JSON response structure.
-    public record ChatReply(String reply, String intent) {}
+    /**
+     * n8n AI chatbot එකෙන් React frontend වෙත යවන පිළිතුර.
+     *
+     * reply    - AI විසින් ලබාදුන් text answer එක.
+     * intent   - Managerගේ ප්‍රශ්නයේ category එක.
+     * actionId - Frontend navigation සඳහා optional action එක.
+     */
+    public record ChatReply(
+            String reply,
+            String intent,
+            String actionId
+    ) {
+        // Existing two-argument calls/tests සමඟ compatibility සඳහා.
+        public ChatReply(String reply, String intent) {
+            this(reply, intent, null);
+        }
+    }
 }

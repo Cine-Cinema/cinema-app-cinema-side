@@ -12,7 +12,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
-
+import java.util.Set;
 /**
  * Cinema Spring Boot සිට localhost-only n8n webhook වෙත ආරක්ෂිත HTTP POST ඉල්ලීම්
  * යවන Service පන්තියයි ({@code X-Cine-Chat-Key} secret header භාවිතයෙන්).
@@ -25,6 +25,21 @@ public class ChatbotGatewayService {
     private final String webhookUrl;
     private final String webhookSecret;
     private final ChatbotContextService chatbotContextService;
+
+    /**
+     * React frontend එකට යැවීමට අවසර ඇති navigation actions.
+     *
+     * n8n එකෙන් unexpected action එකක් ආවොත්
+     * එය frontend වෙත forward නොකරයි.
+     */
+    private static final Set<String> ALLOWED_ACTIONS = Set.of(
+            "OPEN_DASHBOARD",
+            "OPEN_MOVIES",
+            "OPEN_SHOWTIMES",
+            "OPEN_SEATS",
+            "OPEN_RESERVATIONS",
+            "OPEN_PROFILE"
+    );
 
     public ChatbotGatewayService(
             RestClient.Builder builder,
@@ -87,8 +102,24 @@ public class ChatbotGatewayService {
                     ? (String) intentValue
                     : "unknown";
 
+            // n8n response එකෙන් actionId ලබාගන්නවා.
+            Object actionValue = response.get("actionId");
+
+// අවසර ඇති navigation action එකක් නම් පමණක් පිළිගන්නවා.
+            String actionId = null;
+
+            if (actionValue instanceof String requestedAction
+                    && ALLOWED_ACTIONS.contains(requestedAction)) {
+
+                actionId = requestedAction;
+            }
+
             // Return a clean response to the frontend.
-            return new ChatbotController.ChatReply(reply, intent);
+            return new ChatbotController.ChatReply(
+                    reply,
+                    intent,
+                    actionId
+            );
 
         } catch (RestClientException exception) {
 
