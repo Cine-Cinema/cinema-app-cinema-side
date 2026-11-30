@@ -4,11 +4,14 @@ import com.cinemaapp.cinema.dto.ManagerReservationResponse;
 import com.cinemaapp.cinema.entity.Movie;
 import com.cinemaapp.cinema.entity.Reservation;
 import com.cinemaapp.cinema.entity.ReservationSeat;
+import com.cinemaapp.cinema.entity.ReservationSeatHistory;
 import com.cinemaapp.cinema.entity.Showtime;
 import com.cinemaapp.cinema.enums.ReservationStatus;
 import com.cinemaapp.cinema.exception.ResourceNotFoundException;
 import com.cinemaapp.cinema.repository.MovieRepository;
+import com.cinemaapp.cinema.repository.ReservationArchiveRepository;
 import com.cinemaapp.cinema.repository.ReservationRepository;
+import com.cinemaapp.cinema.repository.ReservationSeatHistoryRepository;
 import com.cinemaapp.cinema.repository.ReservationSeatRepository;
 import com.cinemaapp.cinema.repository.ShowtimeRepository;
 
@@ -49,6 +52,12 @@ class ManagerReservationServiceTest {
     private ReservationSeatRepository reservationSeatRepository;
 
     @Mock
+    private ReservationSeatHistoryRepository reservationSeatHistoryRepository;
+
+    @Mock
+    private ReservationArchiveRepository reservationArchiveRepository;
+
+    @Mock
     private ShowtimeRepository showtimeRepository;
 
     @Mock
@@ -61,6 +70,8 @@ class ManagerReservationServiceTest {
         service = new ManagerReservationService(
                 reservationRepository,
                 reservationSeatRepository,
+                reservationSeatHistoryRepository,
+                reservationArchiveRepository,
                 showtimeRepository,
                 movieRepository
         );
@@ -187,5 +198,41 @@ class ManagerReservationServiceTest {
                 ResourceNotFoundException.class,
                 () -> service.markAsPaid(VALID_ID)
         );
+    }
+
+    @Test
+    void markAsPaid_rejectsCancelledReservationWith409() {
+        Reservation cancelled = new Reservation(
+                VALID_ID, 6L, 25L, "John Silva",
+                ReservationStatus.CANCELLED, "Cancelled by customer", new BigDecimal("3000.00")
+        );
+        given(reservationRepository.findById(VALID_ID)).willReturn(Optional.of(cancelled));
+        given(reservationRepository.findByIdForUpdate(VALID_ID)).willReturn(Optional.of(cancelled));
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> service.markAsPaid(VALID_ID)
+        );
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(reservationRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void listReservations_loadsSeatHistoryForCancelledReservations() {
+        Reservation cancelled = new Reservation(
+                VALID_ID, 6L, 25L, "John Silva",
+                ReservationStatus.CANCELLED, "Cancelled by customer", new BigDecimal("3000.00")
+        );
+        given(reservationRepository.findAllByOrderByCreatedAtDesc()).willReturn(List.of(cancelled));
+        given(reservationSeatRepository.findById_ReservationIdInOrderById_SeatNumberAsc(List.of(VALID_ID)))
+                .willReturn(List.of());
+        given(reservationSeatHistoryRepository.findById_ReservationIdInOrderById_SeatNumberAsc(List.of(VALID_ID)))
+                .willReturn(List.of(new ReservationSeatHistory(VALID_ID, 6L, 1, null)));
+        given(showtimeRepository.findAllById(any())).willReturn(List.of());
+
+        List<ManagerReservationResponse> results = service.listReservations(null, null);
+        assertEquals(1, results.size());
+        assertEquals(ReservationStatus.CANCELLED, results.get(0).getStatus());
+        assertEquals(List.of(1), results.get(0).getSeatNumbers());
     }
 }

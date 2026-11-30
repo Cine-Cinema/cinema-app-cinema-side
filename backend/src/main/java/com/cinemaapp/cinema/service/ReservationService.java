@@ -1,8 +1,10 @@
 package com.cinemaapp.cinema.service;
 
+import com.cinemaapp.cinema.config.TimeConfig;
 import com.cinemaapp.cinema.dto.ReservationRequest;
 import com.cinemaapp.cinema.dto.ReservationResultResponse;
 
+import com.cinemaapp.cinema.entity.Movie;
 import com.cinemaapp.cinema.entity.Reservation;
 import com.cinemaapp.cinema.entity.ReservationSeat;
 import com.cinemaapp.cinema.entity.Showtime;
@@ -11,10 +13,12 @@ import com.cinemaapp.cinema.enums.ReservationStatus;
 
 import com.cinemaapp.cinema.exception.ResourceNotFoundException;
 
+import com.cinemaapp.cinema.repository.MovieRepository;
 import com.cinemaapp.cinema.repository.ReservationRepository;
 import com.cinemaapp.cinema.repository.ReservationSeatRepository;
 import com.cinemaapp.cinema.repository.ShowtimeRepository;
 import com.cinemaapp.cinema.kafka.CatalogRefreshRequestedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 
 import jakarta.validation.ConstraintViolation;
@@ -26,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 
@@ -39,19 +44,20 @@ import java.util.Set;
 
 
 /**
- * Validates and processes customer reservation requests.
+ * Customer reservation ඉල්ලීම් validate කර PostgreSQL හි ආරක්ෂිතව සුරකින Service පන්තියයි.
  *
- * The Cinema backend is responsible for deciding whether
- * requested seats can be reserved.
- *
- * All database writes for one request occur in one transaction.
- * A pessimistic lock on the showtime coordinates concurrent bookings.
+ * <p>ප්‍රධාන වගකීම්:
+ * <ul>
+ *   <li>Authoritative මිල ගණනය ({@code showtime.price * seatCount}) සහ optional stale-price පරීක්ෂාව.</li>
+ *   <li>{@code findByIdForUpdate(showtimeId)} pessimistic write lock මඟින් double-booking වැළැක්වීම.</li>
+ *   <li>එකම {@code reservationId} නැවත පැමිණියහොත් idempotent ප්‍රතිචාර දීම.</li>
+ *   <li>Transaction commit වූ පසු {@code CatalogRefreshRequestedEvent} publish කිරීම.</li>
+ * </ul>
  */
 @Service
 public class ReservationService {
 
-    private static final ZoneId CINEMA_TIME_ZONE =
-            ZoneId.of("Asia/Colombo");
+    private static final ZoneId CINEMA_TIME_ZONE = TimeConfig.CINEMA_TIME_ZONE;
 
     private static final BigDecimal MAX_TOTAL_AMOUNT =
             new BigDecimal("99999999.99");
@@ -59,9 +65,12 @@ public class ReservationService {
     private final ReservationRepository reservationRepository;
     private final ReservationSeatRepository reservationSeatRepository;
     private final ShowtimeRepository showtimeRepository;
+    private final MovieRepository movieRepository;
     private final Validator validator;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
+    /** Unit tests සඳහා backward-compatible 5-arg constructor (default Asia/Colombo clock භාවිතා කරයි). */
     public ReservationService(
             ReservationRepository reservationRepository,
             ReservationSeatRepository reservationSeatRepository,
@@ -69,11 +78,54 @@ public class ReservationService {
             Validator validator,
             ApplicationEventPublisher eventPublisher
     ) {
+        this(
+                reservationRepository,
+                reservationSeatRepository,
+                showtimeRepository,
+                null,
+                validator,
+                eventPublisher,
+                Clock.system(CINEMA_TIME_ZONE)
+        );
+    }
+
+    /** Unit tests සඳහා backward-compatible 6-arg constructor (Clock සමඟ). */
+    public ReservationService(
+            ReservationRepository reservationRepository,
+            ReservationSeatRepository reservationSeatRepository,
+            ShowtimeRepository showtimeRepository,
+            Validator validator,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
+        this(
+                reservationRepository,
+                reservationSeatRepository,
+                showtimeRepository,
+                null,
+                validator,
+                eventPublisher,
+                clock
+        );
+    }
+
+    @Autowired
+    public ReservationService(
+            ReservationRepository reservationRepository,
+            ReservationSeatRepository reservationSeatRepository,
+            ShowtimeRepository showtimeRepository,
+            MovieRepository movieRepository,
+            Validator validator,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
         this.reservationRepository = reservationRepository;
         this.reservationSeatRepository = reservationSeatRepository;
         this.showtimeRepository = showtimeRepository;
+        this.movieRepository = movieRepository;
         this.validator = validator;
         this.eventPublisher = eventPublisher;
+        this.clock = clock;
     }
 
     /**
@@ -126,7 +178,7 @@ public class ReservationService {
             );
         }
 
-        // 5. Check whether bookings are enabled.
+        // 5. Check whether bookings are enabled and movie is not archived.
         if (!showtime.isActive()) {
             return rejectAndSave(
                     request,
@@ -134,15 +186,26 @@ public class ReservationService {
             );
         }
 
-        // 6. Reject screenings that have already started.
+        if (movieRepository != null) {
+            boolean movieArchived = movieRepository.findById(showtime.getMovieId())
+                    .map(Movie::isArchived)
+                    .orElse(false);
+            if (movieArchived) {
+                return rejectAndSave(
+                        request,
+                        "Movie is archived and no longer accepting reservations"
+                );
+            }
+        }
+
+        // 6. Booking වලංගු නීතිය: active && currentTime < showtimeStart.
+        // Scheduler එක තවම run නොවී තිබුණද ආරම්භ වූ showtimes එවේලේම ප්‍රතික්ෂේප කරයි.
         LocalDateTime showtimeStart = LocalDateTime.of(
                 showtime.getShowDate(),
                 showtime.getShowTime()
         );
 
-        if (!showtimeStart.isAfter(
-                LocalDateTime.now(CINEMA_TIME_ZONE)
-        )) {
+        if (!LocalDateTime.now(clock).isBefore(showtimeStart)) {
             return rejectAndSave(
                     request,
                     "Showtime has already started"
@@ -188,6 +251,20 @@ public class ReservationService {
                         "Seat " + seatNumber + " is already reserved"
                 );
             }
+        }
+
+        // 10.5. Stale price protection: Fan backend විසින් expectedPrice එවා ඇත්නම්,
+        // Cinema authoritative මිල සමඟ සසඳා වෙනස් වී ඇත්නම් customer ට වැඩි/වෙනස් මිලක් අය කිරීමෙන් වළකින්න.
+        if (request.getExpectedPrice() != null
+                && showtime.getPrice().compareTo(request.getExpectedPrice()) != 0) {
+            return rejectAndSave(
+                    request,
+                    "Ticket price has changed from "
+                            + request.getExpectedPrice().toPlainString()
+                            + " to "
+                            + showtime.getPrice().toPlainString()
+                            + ". Please refresh and confirm the updated price."
+            );
         }
 
         // 11. Calculate the amount using the cinema's ticket price.

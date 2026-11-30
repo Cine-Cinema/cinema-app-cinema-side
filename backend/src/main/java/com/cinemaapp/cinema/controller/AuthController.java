@@ -16,9 +16,9 @@ import com.cinemaapp.cinema.dto.LoginResponse;
 /**
  * REST controller exposing public authentication endpoints for the cinema manager.
  *
- * <p>Both endpoints under {@code /api/auth} are marked {@code permitAll()} in
- * {@link com.cinemaapp.cinema.config.SecurityConfig} so an unauthenticated manager
- * can register the cinema account and obtain a JWT access token.
+ * <p>Manager ගිණුම් ලියාපදිංචි කිරීම ({@code /api/auth/register}) සහ Login වී JWT
+ * ලබාගැනීම ({@code /api/auth/login}) සඳහා {@link com.cinemaapp.cinema.config.SecurityConfig}
+ * හි {@code permitAll()} ලෙස විවෘත කර ඇති පොදු Controller පන්තියයි.
  */
 @RestController
 @RequestMapping("/api/auth")

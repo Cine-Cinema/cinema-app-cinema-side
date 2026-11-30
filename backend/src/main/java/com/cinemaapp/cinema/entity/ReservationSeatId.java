@@ -7,13 +7,14 @@ import java.io.Serializable;
 import java.util.Objects;
 
 /**
- * Composite primary key for a reservation_seat record.
+ * {@code reservation_seat} සහ {@code reservation_seat_history} වගු සඳහා
+ * සංයුක්ත ප්‍රාථමික යතුර (Composite Primary Key - {@code @Embeddable}).
  *
- * A seat is identified within a reservation by:
- * 1. The reservation ID
- * 2. The seat number
- *
- * Both values together form the primary key.
+ * <p>ආසන වෙන්කිරීමේ පේළියක් හඳුනා ගැනීමට:
+ * 1. {@code reservationId} (UUID)
+ * 2. {@code seatNumber} (ආසන අංකය)
+ * යන දෙකම එක්ව භාවිතා වේ. JPA cache සහ entity සංසන්දනය නිවැරදිව වැඩ කිරීම සඳහා
+ * {@code equals} සහ {@code hashCode} override කර ඇත.
  */
 @Embeddable
 public class ReservationSeatId implements Serializable {

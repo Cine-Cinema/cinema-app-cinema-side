@@ -22,14 +22,11 @@ import java.util.Iterator;
 import java.util.Locale;
 
 /**
- * Service handling validation, binary PostgreSQL storage,
- * retrieval, replacement, and deletion of movie poster images.
+ * චිත්‍රපට poster රූප වල සැබෑ image bytes (JPEG, PNG, WebP) හා pixel මාන validate කර,
+ * PostgreSQL {@code movie_image} වගුවේ ගබඩා කිරීම, ලබාදීම, replace කිරීම හා මැකීම සිදු කරයි.
  *
- * The service validates actual image bytes rather than trusting
- * file extensions or Content-Type headers.
- *
- * It also requests Kafka catalog refreshes whenever poster
- * information changes successfully.
+ * <p>Poster වෙනස් වූ සෑම අවස්ථාවකම {@link MovieCatalogRefreshService} මඟින්
+ * Kafka catalog snapshot refresh ඉල්ලයි.
  */
 @Service
 public class MoviePosterService {

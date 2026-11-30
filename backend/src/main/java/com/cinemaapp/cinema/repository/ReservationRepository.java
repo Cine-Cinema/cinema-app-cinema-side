@@ -6,6 +6,7 @@ import com.cinemaapp.cinema.enums.ReservationStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -68,4 +69,14 @@ public interface ReservationRepository
     Optional<Reservation> findByIdForUpdate(
             @Param("reservationId") String reservationId
     );
+
+    List<Reservation> findByShowtimeId(Long showtimeId);
+
+    /**
+     * සම්පූර්ණ වූ showtime එකක history {@code reservation_archive} වෙත copy කළ පසු,
+     * source {@code reservation} rows මකා දමයි.
+     */
+    @Modifying
+    @Query("DELETE FROM Reservation r WHERE r.showtimeId = :showtimeId")
+    void deleteByShowtimeId(@Param("showtimeId") Long showtimeId);
 }

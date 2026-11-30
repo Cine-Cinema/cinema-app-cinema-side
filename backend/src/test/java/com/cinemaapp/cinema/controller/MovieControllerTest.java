@@ -1,7 +1,9 @@
 package com.cinemaapp.cinema.controller;
 
+import com.cinemaapp.cinema.dto.MoviePurgeResponse;
 import com.cinemaapp.cinema.dto.MovieResponse;
 import com.cinemaapp.cinema.exception.ResourceNotFoundException;
+import com.cinemaapp.cinema.service.CatalogCleanupService;
 import com.cinemaapp.cinema.service.MovieService;
 
 import org.junit.jupiter.api.Test;
@@ -12,11 +14,13 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.BDDMockito.given;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,6 +44,9 @@ class MovieControllerTest {
     @MockitoBean
     private MovieService movieService;
 
+    @MockitoBean
+    private CatalogCleanupService catalogCleanupService;
+
     /**
      * Verifies {@code GET /api/movies} returns HTTP 200 and serializes movie fields as a JSON array,
      * ensuring the happy-path controller-to-JSON contract stays intact.
@@ -54,7 +61,7 @@ class MovieControllerTest {
                 169
         );
 
-        given(movieService.getAllMovies())
+        given(movieService.getAllMovies(null))
                 .willReturn(List.of(movie));
 
         mockMvc.perform(get("/api/movies"))
@@ -106,5 +113,32 @@ class MovieControllerTest {
                         .value("Movie title is required"))
                 .andExpect(jsonPath("$.durationMinutes")
                         .value("Movie duration must be greater than zero"));
+    }
+
+    @Test
+    void archiveAndPurgeMovie_shouldReturnExpectedJson() throws Exception {
+        given(movieService.archiveMovie(1L, true))
+                .willReturn(new MovieResponse(
+                        1L, "Interstellar", "Space", 169, true,
+                        LocalDateTime.of(2026, 12, 10, 12, 0)
+                ));
+
+        mockMvc.perform(patch("/api/movies/1/archive")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"archived\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.archived").value(true));
+
+        given(catalogCleanupService.purgeMovie(1L))
+                .willReturn(new MoviePurgeResponse(
+                        1L, "Interstellar", 2, 3, true,
+                        LocalDateTime.of(2026, 12, 10, 12, 5)
+                ));
+
+        mockMvc.perform(post("/api/movies/1/purge"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deletedShowtimesCount").value(2))
+                .andExpect(jsonPath("$.archivedReservationsCount").value(3))
+                .andExpect(jsonPath("$.posterDeleted").value(true));
     }
 }

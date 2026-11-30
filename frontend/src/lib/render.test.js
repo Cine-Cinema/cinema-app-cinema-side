@@ -40,6 +40,8 @@ const sampleShowtimes = [
     reservedSeats: [1, 2, 5],
     availableSeats: 57,
     active: true,
+    lifecycleStatus: 'UPCOMING',
+    bookable: true,
   },
 ];
 
@@ -189,10 +191,13 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
     query: '',
     onSave: () => {},
     onDelete: () => {},
+    onArchive: () => {},
+    onPurge: () => {},
     onPoster: () => {},
     notice: () => {},
   }));
   assert.match(moviesHtml, /Avengers: Endgame/);
+  assert.match(moviesHtml, /Archived movies/);
   assert.doesNotMatch(moviesHtml, FORBIDDEN_DEV_TEXT);
 
   const showtimesHtml = wrap('/showtimes', React.createElement(Showtimes, {
@@ -201,10 +206,13 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
     query: '',
     onSave: () => {},
     onToggle: () => {},
+    onUpdatePrice: () => {},
+    onDelete: () => {},
     notice: () => {},
   }));
   assert.match(showtimesHtml, /Filter by date/);
   assert.match(showtimesHtml, /10:00 – 13:01/);
+  assert.match(showtimesHtml, /Upcoming/);
   assert.doesNotMatch(showtimesHtml, FORBIDDEN_DEV_TEXT);
 
   // Seats: normal read-only layout + edge states
@@ -240,9 +248,11 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
     reservations: sampleReservations,
     showtimes: sampleShowtimes,
     onPay: () => {},
+    onCancel: () => {},
   }));
   assert.match(resHtml, /John Silva/);
   assert.match(resHtml, /Mark paid/);
+  assert.match(resHtml, /Cancel/);
   assert.doesNotMatch(resHtml, FORBIDDEN_DEV_TEXT);
 
   const resUnavailableHtml = wrap('/reservations', React.createElement(Reservations, {

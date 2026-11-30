@@ -13,6 +13,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 
+/**
+ * Cinema Spring Boot සිට localhost-only n8n webhook වෙත ආරක්ෂිත HTTP POST ඉල්ලීම්
+ * යවන Service පන්තියයි ({@code X-Cine-Chat-Key} secret header භාවිතයෙන්).
+ */
 @Service
 public class ChatbotGatewayService {
 

@@ -1,10 +1,9 @@
 package com.cinemaapp.cinema.exception;
 
 /**
- * Custom unchecked exception thrown by services when a requested domain resource
- * (such as a {@code Movie}, {@code MovieImage}, or {@code Showtime}) does not exist.
- *
- * <p>Caught by {@link GlobalExceptionHandler#handleResourceNotFound} to return an HTTP 404 response.
+ * ඉල්ලූ domain දත්තය ({@code Movie}, {@code MovieImage}, {@code Showtime}, {@code Reservation})
+ * database හි නොමැති විට විසි කරන custom unchecked exception එකයි.
+ * {@link GlobalExceptionHandler} මඟින් මෙය HTTP 404 Not Found බවට හරවයි.
  */
 public class ResourceNotFoundException extends RuntimeException {
 

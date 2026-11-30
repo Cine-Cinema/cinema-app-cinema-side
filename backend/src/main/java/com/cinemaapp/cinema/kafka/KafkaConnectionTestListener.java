@@ -8,14 +8,10 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Development-only Kafka listener.
+ * Development-පමණක් ({@code @Profile("dev")}) Kafka test listener පන්තිය.
  *
- * This class verifies that the Cinema Spring Boot backend
- * can receive messages from the shared Kafka broker.
- *
- * It listens only to the temporary cine.connection-test topic.
- *
- * It does not process reservations or modify the database.
+ * <p>Cinema backend එකට shared Kafka broker වෙතින් පණිවිඩ ලැබෙන බව තහවුරු කිරීමට
+ * {@code cine.connection-test} topic එකට පමණක් සවන් දෙයි; DB හෝ bookings වෙනස් නොකරයි.
  */
 @Component
 @Profile("dev")

@@ -6,14 +6,10 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 /**
  * Entry point for the Cine Cinema backend Spring Boot application.
  *
- * <p>{@link SpringBootApplication} enables three core Spring Boot features:
- * <ul>
- *   <li>Auto-configuration: automatically configures Spring MVC, Spring Security,
- *       and Spring Data JPA based on the dependencies in {@code build.gradle}.</li>
- *   <li>Component scanning: discovers {@code @RestController}, {@code @Service},
- *       {@code @Repository}, and {@code @Configuration} classes under {@code com.cinemaapp.cinema}.</li>
- *   <li>Configuration support: allows this class to serve as a Spring configuration source.</li>
- * </ul>
+ * <p>Cine Cinema backend එක ආරම්භ වන ප්‍රධාන Java class එක මෙයයි.
+ * {@link SpringBootApplication} මඟින් auto-configuration, component scanning
+ * ({@code com.cinemaapp.cinema} යටතේ ඇති {@code @RestController}, {@code @Service},
+ * {@code @Repository}, {@code @Configuration}), සහ configuration පහසුකම් සක්‍රීය කරයි.
  */
 @SpringBootApplication
 public class BackendApplication {

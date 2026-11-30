@@ -15,9 +15,8 @@ import java.util.Locale;
 /**
  * Service handling cinema manager registration and login authentication.
  *
- * <p>{@link Service} marks this class as a business-logic Spring bean injected into
- * {@code AuthController}. It coordinates {@link CinemaRepository}, {@link PasswordEncoder},
- * and {@link JwtService}.
+ * <p>Manager ගිණුම් ලියාපදිංචිය (BCrypt hashing) සහ Login authentication
+ * (password සැසඳීම + JWT නිකුත් කිරීම) මෙහෙයවන Service පන්තියයි.
  */
 @Service
 public class AuthService {

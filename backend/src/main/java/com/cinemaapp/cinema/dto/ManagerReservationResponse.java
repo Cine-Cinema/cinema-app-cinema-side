@@ -25,7 +25,9 @@ public class ManagerReservationResponse {
     private final ReservationStatus status;
     private final String reason;
     private final LocalDateTime createdAt;
+    private final LocalDateTime cancelledAt;
 
+    /** Backward-compatible constructor. */
     public ManagerReservationResponse(
             String reservationId,
             Long showtimeId,
@@ -38,6 +40,34 @@ public class ManagerReservationResponse {
             String reason,
             LocalDateTime createdAt
     ) {
+        this(
+                reservationId,
+                showtimeId,
+                movieTitle,
+                customerId,
+                customerName,
+                seatNumbers,
+                totalAmount,
+                status,
+                reason,
+                createdAt,
+                null
+        );
+    }
+
+    public ManagerReservationResponse(
+            String reservationId,
+            Long showtimeId,
+            String movieTitle,
+            Long customerId,
+            String customerName,
+            List<Integer> seatNumbers,
+            BigDecimal totalAmount,
+            ReservationStatus status,
+            String reason,
+            LocalDateTime createdAt,
+            LocalDateTime cancelledAt
+    ) {
         this.reservationId = reservationId;
         this.showtimeId = showtimeId;
         this.movieTitle = movieTitle;
@@ -48,6 +78,7 @@ public class ManagerReservationResponse {
         this.status = status;
         this.reason = reason;
         this.createdAt = createdAt;
+        this.cancelledAt = cancelledAt;
     }
 
     public String getReservationId() {
@@ -88,5 +119,9 @@ public class ManagerReservationResponse {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
     }
 }

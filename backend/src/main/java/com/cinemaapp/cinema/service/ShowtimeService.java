@@ -1,55 +1,77 @@
 package com.cinemaapp.cinema.service;
 
-import org.springframework.data.domain.Sort;
-import java.time.LocalDate;
+import com.cinemaapp.cinema.config.TimeConfig;
 import com.cinemaapp.cinema.dto.ShowtimeRequest;
 import com.cinemaapp.cinema.dto.ShowtimeResponse;
+import com.cinemaapp.cinema.dto.ShowtimeSeatAvailabilityResponse;
 import com.cinemaapp.cinema.entity.Movie;
 import com.cinemaapp.cinema.entity.Showtime;
+import com.cinemaapp.cinema.enums.ShowtimeLifecycleStatus;
 import com.cinemaapp.cinema.exception.ResourceNotFoundException;
+import com.cinemaapp.cinema.kafka.CatalogRefreshRequestedEvent;
 import com.cinemaapp.cinema.repository.MovieRepository;
 import com.cinemaapp.cinema.repository.ShowtimeRepository;
-import com.cinemaapp.cinema.dto.ShowtimeSeatAvailabilityResponse;
-import com.cinemaapp.cinema.kafka.CatalogRefreshRequestedEvent;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
-
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Service managing showtime scheduling, updates, active status, and seat availability.
+ * Showtime කාලසටහන්ගත කිරීම, යාවත්කාලීන කිරීම, active තත්ත්වය, lifecycle ගණනය,
+ * සහ ආසන availability කළමනාකරණය කරන Service පන්තියයි.
  *
- * <p>Because this cinema has a single hall, all scheduled screenings share one physical
- * screen and must not overlap in time. All "current time" comparisons use the cinema's
- * local timezone ({@code Asia/Colombo}) rather than the server's default clock.
+ * <p>මෙම සිනමා ශාලාවේ ඇත්තේ තනි තිරයක් (single hall) බැවින් කිසිදු showtime දෙකක්
+ * කාලයෙන් overlap නොවිය යුතුය. සියලුම වත්මන් වේලා සැසඳීම් {@code Asia/Colombo} කලාපයේ
+ * {@link Clock} මඟින් සිදු කෙරේ.
  */
 @Service
 public class ShowtimeService {
 
-    /** Cinema operating timezone used to validate that scheduled/reactivated showtimes are in the future. */
-    private static final ZoneId CINEMA_TIME_ZONE =
-            ZoneId.of("Asia/Colombo");
+    /** සිනමා ශාලාවේ වේලා කලාපය (Asia/Colombo). */
+    private static final ZoneId CINEMA_TIME_ZONE = TimeConfig.CINEMA_TIME_ZONE;
 
     private final ShowtimeRepository showtimeRepository;
-
-    private final ApplicationEventPublisher eventPublisher;
     private final MovieRepository movieRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
+    /** Unit tests සඳහා backward-compatible constructor (default Asia/Colombo clock භාවිතා කරයි). */
     public ShowtimeService(
             ShowtimeRepository showtimeRepository,
             MovieRepository movieRepository,
             ApplicationEventPublisher eventPublisher
     ) {
+        this(
+                showtimeRepository,
+                movieRepository,
+                eventPublisher,
+                Clock.system(CINEMA_TIME_ZONE)
+        );
+    }
+
+    /** Spring විසින් {@link Clock} bean එක සමඟ dependencies inject කරන ප්‍රධාන constructor එක. */
+    @Autowired
+    public ShowtimeService(
+            ShowtimeRepository showtimeRepository,
+            MovieRepository movieRepository,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
         this.showtimeRepository = showtimeRepository;
         this.movieRepository = movieRepository;
         this.eventPublisher = eventPublisher;
+        this.clock = clock;
     }
 
     /**
@@ -139,6 +161,13 @@ public class ShowtimeService {
                         "Movie not found with id: " + request.getMovieId()
                 ));
 
+        if (movie.isArchived()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Cannot schedule showtime for an archived movie. Unarchive the movie first."
+            );
+        }
+
         // Step 2: Validate seating configuration
         validateSeatingConfiguration(request);
 
@@ -155,7 +184,7 @@ public class ShowtimeService {
 
         // Step 5: Reject screenings scheduled in the past or at the exact current minute
         if (!newStart.isAfter(
-                LocalDateTime.now(CINEMA_TIME_ZONE)
+                LocalDateTime.now(clock)
         )) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -266,8 +295,57 @@ public class ShowtimeService {
     }
 
     /**
-     * Builds a {@link ShowtimeResponse} using the associated {@link Movie} to compute
-     * {@code endDate} and {@code endTime} (which may fall on the next calendar day for late shows).
+     * Showtime එකේ start/end වේලාව සහ වත්මන් Colombo වේලාව අනුව
+     * {@link ShowtimeLifecycleStatus} ගණනය කරයි.
+     *
+     * <p>මධ්‍යම රාත්‍රිය පසු කර අවසන් වන screenings සඳහාද {@code startDateTime.plusMinutes(duration)}
+     * නිවැරදි ඊළඟ දිනයේ end වේලාව සාදයි.
+     */
+    public ShowtimeLifecycleStatus computeLifecycleStatus(
+            Showtime showtime,
+            Movie movie,
+            LocalDateTime now
+    ) {
+        LocalDateTime startDateTime = LocalDateTime.of(
+                showtime.getShowDate(),
+                showtime.getShowTime()
+        );
+        LocalDateTime endDateTime = startDateTime.plusMinutes(
+                movie.getDurationMinutes()
+        );
+
+        if (now.isBefore(startDateTime)) {
+            return ShowtimeLifecycleStatus.UPCOMING;
+        }
+        // Half-open interval [start, end): end වේලාවේදී COMPLETED ලෙස සැලකේ (back-to-back showtime rule හා ගැළපේ)
+        if (!now.isBefore(endDateTime)) {
+            return ShowtimeLifecycleStatus.COMPLETED;
+        }
+        return ShowtimeLifecycleStatus.IN_PROGRESS;
+    }
+
+    /**
+     * Showtime එකක් දැනට booking සඳහා විවෘතදැයි පරීක්ෂා කරයි:
+     * {@code active && !movie.archived && currentTime < showtimeStart}.
+     */
+    public boolean isBookable(Showtime showtime, Movie movie, LocalDateTime now) {
+        LocalDateTime startDateTime = LocalDateTime.of(
+                showtime.getShowDate(),
+                showtime.getShowTime()
+        );
+        return showtime.isActive()
+                && (movie == null || !movie.isArchived())
+                && now.isBefore(startDateTime);
+    }
+
+    /** Backward-compatible overload without Movie argument. */
+    public boolean isBookable(Showtime showtime, LocalDateTime now) {
+        return isBookable(showtime, null, now);
+    }
+
+    /**
+     * {@link Movie} තොරතුරු භාවිතයෙන් {@code endDate}, {@code endTime}, {@code lifecycleStatus},
+     * සහ {@code bookable} සහිත {@link ShowtimeResponse} ගොඩනඟයි.
      */
     private ShowtimeResponse toResponse(
             Showtime showtime,
@@ -283,6 +361,11 @@ public class ShowtimeService {
                 movie.getDurationMinutes()
         );
 
+        LocalDateTime now = LocalDateTime.now(clock);
+        ShowtimeLifecycleStatus lifecycleStatus =
+                computeLifecycleStatus(showtime, movie, now);
+        boolean bookable = isBookable(showtime, movie, now);
+
         return new ShowtimeResponse(
                 showtime.getId(),
                 movie.getId(),
@@ -294,7 +377,9 @@ public class ShowtimeService {
                 showtime.getPrice(),
                 showtime.getTotalSeats(),
                 showtime.getSeatsPerRow(),
-                showtime.isActive()
+                showtime.isActive(),
+                lifecycleStatus,
+                bookable
         );
     }
 
@@ -360,6 +445,13 @@ public class ShowtimeService {
                         "Movie not found with id: " + request.getMovieId()
                 ));
 
+        if (movie.isArchived()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Cannot assign an archived movie to a showtime"
+            );
+        }
+
         // 3. Validate seating configuration
         validateSeatingConfiguration(request);
 
@@ -375,7 +467,7 @@ public class ShowtimeService {
 
         // 5. Reject an updated start time that is not in the future
         if (!newStart.isAfter(
-                LocalDateTime.now(CINEMA_TIME_ZONE)
+                LocalDateTime.now(clock)
         )) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -443,13 +535,14 @@ public class ShowtimeService {
         showtime.setTotalSeats(request.getTotalSeats());
         showtime.setSeatsPerRow(request.getSeatsPerRow());
 
-        eventPublisher.publishEvent(
-                new CatalogRefreshRequestedEvent(showtime.getId())
-        );
-
         // 10. Save and flush immediately to surface DB constraint errors within this transaction
         Showtime updatedShowtime =
                 showtimeRepository.saveAndFlush(showtime);
+
+        // DB flush සාර්ථක වූ පසු AFTER_COMMIT catalog refresh event එක publish කරයි
+        eventPublisher.publishEvent(
+                new CatalogRefreshRequestedEvent(updatedShowtime.getId())
+        );
 
         // 11. Return updated details
         return toResponse(updatedShowtime, movie);
@@ -484,21 +577,31 @@ public class ShowtimeService {
             return toResponse(showtime);
         }
 
-        // Step 3: Prevent reactivating past showtimes
+        // Step 3: Prevent reactivating past showtimes or archived movies
         if (active) {
-
             LocalDateTime startDateTime = LocalDateTime.of(
                     showtime.getShowDate(),
                     showtime.getShowTime()
             );
 
             if (!startDateTime.isAfter(
-                    LocalDateTime.now(CINEMA_TIME_ZONE)
+                    LocalDateTime.now(clock)
             )) {
 
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "Cannot reactivate a showtime that has already started"
+                );
+            }
+
+            Movie movie = movieRepository.findById(showtime.getMovieId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Movie missing for showtime ID: " + showtime.getId()
+                    ));
+            if (movie.isArchived()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Cannot activate a showtime for an archived movie"
                 );
             }
         }
@@ -515,6 +618,70 @@ public class ShowtimeService {
         );
 
         // Step 6: Return the updated details
+        return toResponse(updatedShowtime);
+    }
+
+    /**
+     * Future showtime එකක ticket මිල යාවත්කාලීන කරයි (reservations පැවතුණද ඉඩ දේ).
+     *
+     * <p>වැදගත් ව්‍යාපාරික නීති:
+     * <ul>
+     *   <li>දැනටමත් CONFIRMED හෝ PAID වූ පැරණි reservations වල {@code totalAmount} කිසිවිටෙකත්
+     *       නැවත ගණනය නොකරයි (ඒවායේ මුල් මුදල එලෙසම පවතී).</li>
+     *   <li>{@code findByIdForUpdate(id)} pessimistic lock ලබාගන්නා බැවින් සමගාමී reservation
+     *       transactions සමඟ race conditions ඇති නොවේ.</li>
+     *   <li>දැනටමත් ආරම්භ වූ හෝ අවසන් වූ showtimes වල මිල වෙනස් කිරීම ප්‍රතික්ෂේප කරයි.</li>
+     *   <li>සාර්ථක වූ පසු {@code CatalogRefreshRequestedEvent} මඟින් Kafka catalog මිල යාවත්කාලීන කරයි.</li>
+     * </ul>
+     *
+     * @param id       showtime ID එක
+     * @param newPrice නව ධන ticket මිල ({@code BigDecimal}, > 0)
+     * @return යාවත්කාලීන වූ {@link ShowtimeResponse}
+     */
+    @Transactional
+    public ShowtimeResponse updateShowtimePrice(
+            Long id,
+            BigDecimal newPrice
+    ) {
+        if (newPrice == null || newPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Ticket price must be greater than zero"
+            );
+        }
+
+        // 1. සමගාමී booking/price races වැළැක්වීමට showtime row එක write lock කරයි
+        Showtime showtime = showtimeRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Showtime not found with id: " + id
+                ));
+
+        // 2. ආරම්භ වූ හෝ අවසන් වූ showtimes සඳහා මිල වෙනස් කිරීමට ඉඩ නොදේ
+        LocalDateTime startDateTime = LocalDateTime.of(
+                showtime.getShowDate(),
+                showtime.getShowTime()
+        );
+        if (!LocalDateTime.now(clock).isBefore(startDateTime)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Cannot update ticket price for a showtime that has already started"
+            );
+        }
+
+        // 3. මිල වෙනස් වී නොමැති නම් අනවශ්‍ය DB update සහ Kafka message යැවීමෙන් වළකින්න
+        if (showtime.getPrice().compareTo(newPrice) == 0) {
+            return toResponse(showtime);
+        }
+
+        // 4. Authoritative showtime මිල පමණක් යාවත්කාලීන කරයි (පැරණි reservations වෙනස් නොකරයි)
+        showtime.setPrice(newPrice);
+        Showtime updatedShowtime = showtimeRepository.saveAndFlush(showtime);
+
+        // 5. Transaction commit වූ පසු Fan side cache එකට නව මිල Kafka හරහා යවයි
+        eventPublisher.publishEvent(
+                new CatalogRefreshRequestedEvent(updatedShowtime.getId())
+        );
+
         return toResponse(updatedShowtime);
     }
 
@@ -537,6 +704,11 @@ public class ShowtimeService {
                         "Showtime not found with id: " + showtimeId
                 ));
 
+        Movie movie = movieRepository.findById(showtime.getMovieId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Movie missing for showtime ID: " + showtime.getId()
+                ));
+
         // Step 2: Retrieve reserved seat numbers from committed reservations
         List<Integer> reservedSeats =
                 showtimeRepository.findReservedSeatNumbers(showtimeId);
@@ -550,6 +722,11 @@ public class ShowtimeService {
         // Step 5: Calculate unreserved seats
         int availableSeats = totalSeats - reservedCount;
 
+        LocalDateTime now = LocalDateTime.now(clock);
+        ShowtimeLifecycleStatus lifecycleStatus =
+                computeLifecycleStatus(showtime, movie, now);
+        boolean bookable = isBookable(showtime, movie, now);
+
         // Step 6: Build the API response
         return new ShowtimeSeatAvailabilityResponse(
                 showtime.getId(),
@@ -557,7 +734,9 @@ public class ShowtimeService {
                 showtime.getSeatsPerRow(),
                 reservedSeats,
                 availableSeats,
-                showtime.isActive()
+                showtime.isActive(),
+                lifecycleStatus,
+                bookable
         );
     }
 }

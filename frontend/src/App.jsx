@@ -22,7 +22,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import {
   API_PATHS, ApiError, getList, request, normalizeShowtime,
-  normalizeReservation, moviePayload, showtimePayload, profilePayload,
+  normalizeReservation, moviePayload, showtimePayload, pricePayload, profilePayload,
   validatePosterFile, mergeSeatAvailability,
 } from './lib/api';
 
@@ -57,6 +57,7 @@ export function Workspace() {
   const [movies, setMovies] = useState([]);
   const [showtimes, setShowtimes] = useState([]);
   const [reservations, setReservations] = useState([]);
+  const [archivedReservations, setArchivedReservations] = useState([]);
   const [reservationsFailed, setReservationsFailed] = useState(false);
   const [cinemaProfile, setCinemaProfile] = useState(null);
   const [posterVersion, setPosterVersion] = useState(0);
@@ -91,6 +92,7 @@ export function Workspace() {
     setMovies([]);
     setShowtimes([]);
     setReservations([]);
+    setArchivedReservations([]);
     setReservationsFailed(false);
     setCinemaProfile(null);
     setApiErrors([]);
@@ -125,16 +127,17 @@ export function Workspace() {
     setApiErrors([]);
 
     try {
-      const [moviesResult, showtimesResult, reservationsResult, profileResult] =
+      const [moviesResult, showtimesResult, reservationsResult, profileResult, archiveResult] =
         await Promise.allSettled([
           request(API_PATHS.movies, { token: authToken }),
           request(API_PATHS.showtimes, { token: authToken }),
           request(API_PATHS.reservations, { token: authToken }),
           request(API_PATHS.profile, { token: authToken }),
+          request(API_PATHS.archivedReservations, { token: authToken }),
         ]);
 
       // Any 401 means the JWT is invalid or expired; abort before rendering partial state.
-      for (const settled of [moviesResult, showtimesResult, reservationsResult, profileResult]) {
+      for (const settled of [moviesResult, showtimesResult, reservationsResult, profileResult, archiveResult]) {
         if (settled.status === 'rejected' &&
             settled.reason instanceof ApiError &&
             settled.reason.status === 401) {
@@ -213,6 +216,16 @@ export function Workspace() {
         errors.push(`Profile: ${profileResult.reason.message}`);
       }
 
+      if (archiveResult.status === 'fulfilled') {
+        try {
+          setArchivedReservations(getList(archiveResult.value, 'Archived reservations'));
+        } catch {
+          setArchivedReservations([]);
+        }
+      } else {
+        setArchivedReservations([]);
+      }
+
       setApiErrors(errors);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -236,6 +249,7 @@ export function Workspace() {
     setMovies([]);
     setShowtimes([]);
     setReservations([]);
+    setArchivedReservations([]);
     setReservationsFailed(false);
     setCinemaProfile(null);
     setApiErrors([]);
@@ -275,6 +289,33 @@ export function Workspace() {
     }));
     await reload();
     notice('Movie deleted.', 'success');
+  }
+
+  async function archiveMovie(movie, archived) {
+    await guard(() => request(API_PATHS.movieArchive(movie.id), {
+      token,
+      method: 'PATCH',
+      body: { archived },
+    }));
+    await reload();
+    notice(
+      archived
+        ? 'Movie archived. Future active showtimes were deactivated without cancelling bookings.'
+        : 'Movie restored to active catalog.',
+      'success'
+    );
+  }
+
+  async function purgeMovie(movie) {
+    const result = await guard(() => request(API_PATHS.moviePurge(movie.id), {
+      token,
+      method: 'POST',
+    }));
+    await reload();
+    notice(
+      `Movie purged permanently (${result?.deletedShowtimesCount ?? 0} showtimes removed, ${result?.archivedReservationsCount ?? 0} historical bookings preserved).`,
+      'success'
+    );
   }
 
   async function changePoster(movie, action, file) {
@@ -320,6 +361,28 @@ export function Workspace() {
     notice(`Showtime ${active ? 'activated' : 'deactivated'}.`, 'success');
   }
 
+  async function updateShowtimePrice(showtime, rawPrice) {
+    const id = showtime.showtimeId;
+    const payload = pricePayload(rawPrice);
+    await guard(() => request(API_PATHS.showtimePrice(id), {
+      token,
+      method: 'PATCH',
+      body: payload,
+    }));
+    await reload();
+    notice('Ticket price updated for future bookings. Existing booking totals remain unchanged.', 'success');
+  }
+
+  async function deleteShowtime(showtime) {
+    const id = showtime.showtimeId;
+    await guard(() => request(API_PATHS.showtimeById(id), {
+      token,
+      method: 'DELETE',
+    }));
+    await reload();
+    notice('Completed showtime permanently deleted (historical records preserved).', 'success');
+  }
+
   async function saveProfile(form) {
     const payload = profilePayload(form);
     const updated = await guard(() => request(API_PATHS.profile, {
@@ -357,6 +420,32 @@ export function Workspace() {
       notice('Reservation marked as paid.', 'success');
     } catch (error) {
       notice(`Payment not updated: ${error.message}`, 'error');
+      throw error;
+    } finally {
+      setPayingReservationId(null);
+    }
+  }
+
+  async function cancelReservation(reservation, reason) {
+    const id = reservation.reservationId ?? reservation.id;
+    if (String(reservation.status).toUpperCase() !== 'CONFIRMED') {
+      throw new Error('Only unpaid CONFIRMED reservations can be cancelled.');
+    }
+    const path = API_PATHS.cancelReservation(id);
+    if (!path) {
+      throw new Error('Invalid reservation identifier.');
+    }
+    setPayingReservationId(id);
+    try {
+      await guard(() => request(path, {
+        token,
+        method: 'POST',
+        body: { reason: reason || null },
+      }));
+      await reload();
+      notice('Reservation cancelled and seats released.', 'success');
+    } catch (error) {
+      notice(`Cancellation failed: ${error.message}`, 'error');
       throw error;
     } finally {
       setPayingReservationId(null);
@@ -445,6 +534,8 @@ export function Workspace() {
                           posterVersion={posterVersion}
                           onSave={saveMovie}
                           onDelete={deleteMovie}
+                          onArchive={archiveMovie}
+                          onPurge={purgeMovie}
                           onPoster={changePoster}
                           notice={notice}
                         />
@@ -459,6 +550,8 @@ export function Workspace() {
                           query={query}
                           onSave={saveShowtime}
                           onToggle={toggleShowtime}
+                          onUpdatePrice={updateShowtimePrice}
+                          onDelete={deleteShowtime}
                           notice={notice}
                         />
                       }
@@ -479,9 +572,11 @@ export function Workspace() {
                       element={
                         <Reservations
                           reservations={reservations}
+                          archivedReservations={archivedReservations}
                           showtimes={showtimes}
                           query={query}
                           onPay={payReservation}
+                          onCancel={cancelReservation}
                           hasLoadError={reservationsFailed}
                           onRetry={() => reload()}
                           payingReservationId={payingReservationId}

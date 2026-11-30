@@ -84,6 +84,12 @@ public class Reservation {
     private LocalDateTime createdAt;
 
     /**
+     * Booking එක අවලංගු කළ Colombo දිනය හා වේලාව (අවලංගු කර නොමැති නම් null).
+     */
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    /**
      * Required by JPA when loading entities from PostgreSQL.
      */
     public Reservation() {
@@ -154,6 +160,14 @@ public class Reservation {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public void setCancelledAt(LocalDateTime cancelledAt) {
+        this.cancelledAt = cancelledAt;
     }
 
     public void setStatus(ReservationStatus status) {

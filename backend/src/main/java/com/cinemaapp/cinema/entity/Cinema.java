@@ -3,14 +3,9 @@ package com.cinemaapp.cinema.entity;
 import jakarta.persistence.*;
 
 /**
- * JPA entity representing the cinema manager account stored in the {@code cinema} table.
+ * {@code cinema} වගුව නිරූපණය කරන JPA Entity පන්තියයි (Manager authentication සහ venue profile).
  *
- * <p>This project models a single-cinema system, so {@code AuthService} enforces that
- * only one {@code Cinema} account is registered. The entity holds login credentials
- * (email and BCrypt-hashed password) as well as basic venue profile information.
- *
- * <p>{@link Entity} marks this class as a persistent domain object managed by JPA/Hibernate,
- * and {@link Table} maps it explicitly to the PostgreSQL {@code cinema} table.
+ * <p>මුරපද BCrypt hash ලෙස පමණක් ගබඩා කරයි; email lowercase ලෙස unique වේ.
  */
 @Entity
 @Table(name = "cinema")

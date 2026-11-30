@@ -1,10 +1,12 @@
 package com.cinemaapp.cinema.dto;
 
+import com.cinemaapp.cinema.enums.ShowtimeLifecycleStatus;
+
 import java.util.List;
 
 /**
- * Response DTO returned by {@code GET /api/showtimes/{id}/seats} summarizing hall capacity
- * and current seat occupancy for a showtime.
+ * {@code GET /api/showtimes/{id}/seats} මඟින් showtime එකක ආසන ධාරිතාව, row layout,
+ * වෙන් කළ ආසන, ඉතිරි ආසන, සහ booking/lifecycle තත්ත්වය ලබාදෙන Response DTO එකයි.
  */
 public class ShowtimeSeatAvailabilityResponse {
 
@@ -14,7 +16,10 @@ public class ShowtimeSeatAvailabilityResponse {
     private final List<Integer> reservedSeats;
     private final Integer availableSeats;
     private final boolean active;
+    private final ShowtimeLifecycleStatus lifecycleStatus;
+    private final boolean bookable;
 
+    /** Backward-compatible constructor. */
     public ShowtimeSeatAvailabilityResponse(
             Long showtimeId,
             Integer totalSeats,
@@ -23,13 +28,37 @@ public class ShowtimeSeatAvailabilityResponse {
             Integer availableSeats,
             boolean active
     ) {
+        this(
+                showtimeId,
+                totalSeats,
+                seatsPerRow,
+                reservedSeats,
+                availableSeats,
+                active,
+                ShowtimeLifecycleStatus.UPCOMING,
+                active
+        );
+    }
+
+    public ShowtimeSeatAvailabilityResponse(
+            Long showtimeId,
+            Integer totalSeats,
+            Integer seatsPerRow,
+            List<Integer> reservedSeats,
+            Integer availableSeats,
+            boolean active,
+            ShowtimeLifecycleStatus lifecycleStatus,
+            boolean bookable
+    ) {
         this.showtimeId = showtimeId;
         this.totalSeats = totalSeats;
         this.seatsPerRow = seatsPerRow;
-        // Defensive immutable copy prevents callers from mutating the returned seat list
+        // Defensive immutable copy: caller හට list එක වෙනස් කිරීමට ඉඩ නොදේ
         this.reservedSeats = List.copyOf(reservedSeats);
         this.availableSeats = availableSeats;
         this.active = active;
+        this.lifecycleStatus = lifecycleStatus;
+        this.bookable = bookable;
     }
 
     public Long getShowtimeId() {
@@ -54,5 +83,13 @@ public class ShowtimeSeatAvailabilityResponse {
 
     public boolean isActive() {
         return active;
+    }
+
+    public ShowtimeLifecycleStatus getLifecycleStatus() {
+        return lifecycleStatus;
+    }
+
+    public boolean isBookable() {
+        return bookable;
     }
 }

@@ -14,8 +14,8 @@ import java.util.Locale;
 /**
  * Service responsible for reading and updating the authenticated cinema's profile details.
  *
- * <p>Uses Spring's {@link Transactional} boundaries to separate read-only queries from
- * atomic profile updates.
+ * <p>JWT වලින් ලැබෙන {@code cinemaId} අනුව සිනමා ශාලා profile කියවීම හා
+ * transaction එකක් තුළ email collision පරීක්ෂා කර update කිරීම සිදු කරයි.
  */
 @Service
 public class CinemaProfileService {

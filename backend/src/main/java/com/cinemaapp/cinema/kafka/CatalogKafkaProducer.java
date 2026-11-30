@@ -3,6 +3,7 @@ package com.cinemaapp.cinema.kafka;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -16,23 +17,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Publishes complete showtime catalog snapshots to Kafka.
- *
- * Normal topic:
- * cinema.catalog
- *
- * Message key:
- * showtimeId
- *
- * Message value:
- * JSON snapshot matching the approved project contract.
- *
- * This producer does not decide which fields belong in
- * the catalog. It publishes the supplied snapshot without
- * renaming or adding JSON fields.
- *
- * A separate catalog service will later build snapshots
- * using the authoritative Cinema database.
+ * සම්පූර්ණ showtime catalog snapshots සහ (සක්‍රීය කළ විට) deletion tombstones
+ * Kafka {@code cinema.catalog} topic එකට publish කරන Producer පන්තියයි.
  */
 @Component
 public class CatalogKafkaProducer {
@@ -41,28 +27,36 @@ public class CatalogKafkaProducer {
             LoggerFactory.getLogger(CatalogKafkaProducer.class);
 
     private final KafkaTemplate<String, String> kafkaTemplate;
-
     private final JsonMapper jsonMapper;
-
     private final String catalogTopic;
+    private final boolean deletionTombstoneEnabled;
+    private final long sendTimeoutSeconds;
 
-    /**
-     * Spring injects:
-     *
-     * 1. KafkaTemplate for publishing messages.
-     * 2. JsonMapper for JSON serialization.
-     * 3. The topic name from application.properties.
-     */
+    /** Legacy unit tests සඳහා backward-compatible constructor. */
+    public CatalogKafkaProducer(
+            KafkaTemplate<String, String> kafkaTemplate,
+            JsonMapper jsonMapper,
+            String catalogTopic
+    ) {
+        this(kafkaTemplate, jsonMapper, catalogTopic, false, 15L);
+    }
+
+    @Autowired
     public CatalogKafkaProducer(
             KafkaTemplate<String, String> kafkaTemplate,
             JsonMapper jsonMapper,
             @Value("${app.kafka.catalog.topic:cinema.catalog}")
-            String catalogTopic
+            String catalogTopic,
+            @Value("${app.kafka.catalog.deletion-tombstone-enabled:false}")
+            boolean deletionTombstoneEnabled,
+            @Value("${app.kafka.catalog.send-timeout-seconds:5}")
+            long sendTimeoutSeconds
     ) {
-
         this.kafkaTemplate = kafkaTemplate;
         this.jsonMapper = jsonMapper;
         this.catalogTopic = catalogTopic;
+        this.deletionTombstoneEnabled = deletionTombstoneEnabled;
+        this.sendTimeoutSeconds = Math.max(1L, sendTimeoutSeconds);
     }
 
     /**
@@ -115,45 +109,82 @@ public class CatalogKafkaProducer {
         String jsonMessage =
                 jsonMapper.writeValueAsString(snapshot);
 
-        try {
+        sendWithRetry(showtimeId, messageKey, jsonMessage, "snapshot");
+        return showtimeId;
+    }
 
-            // Step 5: Publish the JSON to the configured topic.
-            //
-            // Wait for Kafka to acknowledge the message.
-            SendResult<String, String> sendResult =
-                    kafkaTemplate.send(
-                            catalogTopic,
-                            messageKey,
-                            jsonMessage
-                    ).get(15, TimeUnit.SECONDS);
+    /**
+     * Showtime එකක් database එකෙන් ස්ථිරව මකා දැමූ විට Kafka tombstone ({@code Key=showtimeId, Value=null})
+     * පණිවිඩයක් publish කරයි.
+     *
+     * <p>ආරක්ෂක කොන්ත්‍රාත්තුව: {@code app.kafka.catalog.deletion-tombstone-enabled=false} නම්,
+     * JSON-only Fan consumer බිඳ වැටීම වැළැක්වීමට null payload නොයවා ආරක්ෂිතව skip කරයි.
+     */
+    public boolean publishDeletionTombstone(Long showtimeId) {
+        if (showtimeId == null || showtimeId <= 0) {
+            throw new IllegalArgumentException("Showtime ID must be positive");
+        }
 
-            // Step 6: Log successful publication.
+        if (!deletionTombstoneEnabled) {
             logger.info(
-                    "Catalog snapshot published: showtimeId={}, topic={}, partition={}, offset={}",
-                    showtimeId,
-                    catalogTopic,
-                    sendResult.getRecordMetadata().partition(),
-                    sendResult.getRecordMetadata().offset()
+                    "Skipped Kafka deletion tombstone for showtimeId={} because app.kafka.catalog.deletion-tombstone-enabled=false",
+                    showtimeId
             );
+            return false;
+        }
 
-            return showtimeId;
+        String messageKey = String.valueOf(showtimeId);
+        sendWithRetry(showtimeId, messageKey, null, "deletion tombstone");
+        return true;
+    }
 
-        } catch (InterruptedException exception) {
+    private void sendWithRetry(
+            long showtimeId,
+            String messageKey,
+            String payload,
+            String payloadLabel
+    ) {
+        int maxAttempts = 2;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                SendResult<String, String> sendResult =
+                        kafkaTemplate.send(
+                                catalogTopic,
+                                messageKey,
+                                payload
+                        ).get(sendTimeoutSeconds, TimeUnit.SECONDS);
 
-            // Restore the interrupted status.
-            Thread.currentThread().interrupt();
+                logger.info(
+                        "Catalog {} published: showtimeId={}, topic={}, partition={}, offset={}",
+                        payloadLabel,
+                        showtimeId,
+                        catalogTopic,
+                        sendResult.getRecordMetadata().partition(),
+                        sendResult.getRecordMetadata().offset()
+                );
+                return;
 
-            throw new IllegalStateException(
-                    "Interrupted while publishing catalog snapshot",
-                    exception
-            );
-
-        } catch (ExecutionException | TimeoutException exception) {
-
-            throw new IllegalStateException(
-                    "Could not confirm catalog snapshot publication",
-                    exception
-            );
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(
+                        "Interrupted while publishing catalog " + payloadLabel,
+                        exception
+                );
+            } catch (ExecutionException | TimeoutException exception) {
+                if (attempt == maxAttempts) {
+                    throw new IllegalStateException(
+                            "Could not confirm catalog " + payloadLabel + " publication",
+                            exception
+                    );
+                }
+                logger.warn(
+                        "Retrying catalog {} publication after failure (attempt {}/{}): showtimeId={}",
+                        payloadLabel,
+                        attempt,
+                        maxAttempts,
+                        showtimeId
+                );
+            }
         }
     }
 
@@ -162,5 +193,9 @@ public class CatalogKafkaProducer {
      */
     public String getCatalogTopic() {
         return catalogTopic;
+    }
+
+    public boolean isDeletionTombstoneEnabled() {
+        return deletionTombstoneEnabled;
     }
 }

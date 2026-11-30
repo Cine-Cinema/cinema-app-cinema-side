@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   API_PATHS,
   ApiError,
+  deriveLifecycleStatus,
   getList,
   isUpcomingShowtime,
   login,
@@ -16,6 +17,7 @@ import {
   niceDate,
   normalizeReservation,
   normalizeShowtime,
+  pricePayload,
   profilePayload,
   register,
   registerPayload,
@@ -27,12 +29,20 @@ test('API_PATHS exposes verified Cinema REST endpoints', () => {
   assert.equal(API_PATHS.register, '/api/auth/register');
   assert.equal(API_PATHS.login, '/api/auth/login');
   assert.equal(API_PATHS.movies, '/api/movies');
+  assert.equal(API_PATHS.movieArchive(5), '/api/movies/5/archive');
+  assert.equal(API_PATHS.moviePurge(5), '/api/movies/5/purge');
   assert.equal(API_PATHS.showtimes, '/api/showtimes');
+  assert.equal(API_PATHS.showtimePrice(6), '/api/showtimes/6/price');
   assert.equal(API_PATHS.profile, '/api/cinema/profile');
   assert.equal(API_PATHS.reservations, '/api/reservations');
+  assert.equal(API_PATHS.archivedReservations, '/api/reservations/archive');
   assert.equal(
     API_PATHS.markPaid('550e8400-e29b-41d4-a716-446655440000'),
     '/api/reservations/550e8400-e29b-41d4-a716-446655440000/paid'
+  );
+  assert.equal(
+    API_PATHS.cancelReservation('550e8400-e29b-41d4-a716-446655440000'),
+    '/api/reservations/550e8400-e29b-41d4-a716-446655440000/cancel'
   );
   assert.equal(API_PATHS.markPaid('not-a-uuid'), null);
   assert.equal(API_PATHS.markPaidMethod, 'PUT');
@@ -276,4 +286,20 @@ test('getList and normalizeReservation handle backend DTO arrays cleanly', () =>
   });
   assert.equal(normalized.status, 'CONFIRMED');
   assert.deepEqual(normalized.seatNumbers, [1, 2]);
+});
+
+test('pricePayload and deriveLifecycleStatus validate pricing and midnight-crossing windows', () => {
+  assert.deepEqual(pricePayload('1200.50'), { price: 1200.5 });
+  assert.throws(() => pricePayload(0), /greater than zero/i);
+  assert.throws(() => pricePayload(-10), /greater than zero/i);
+
+  const lateShow = {
+    showDate: '2026-12-01',
+    showTime: '23:00',
+    endDate: '2026-12-02',
+    endTime: '02:00',
+  };
+  assert.equal(deriveLifecycleStatus(lateShow, Date.parse('2026-12-01T22:59:00+05:30')), 'UPCOMING');
+  assert.equal(deriveLifecycleStatus(lateShow, Date.parse('2026-12-02T00:30:00+05:30')), 'IN_PROGRESS');
+  assert.equal(deriveLifecycleStatus(lateShow, Date.parse('2026-12-02T02:00:00+05:30')), 'COMPLETED');
 });

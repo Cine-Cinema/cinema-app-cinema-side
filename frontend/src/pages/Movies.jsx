@@ -7,9 +7,9 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   Film, Plus, Pencil, Trash2, Clock3, ImagePlus,
-  ImageOff, Upload, Info
+  ImageOff, Upload, Info, Archive, RotateCcw, Flame
 } from 'lucide-react';
-import { ConfirmModal, EmptyState, Modal, Poster } from '../components/UI';
+import { Badge, ConfirmModal, EmptyState, Modal, Poster } from '../components/UI';
 import { validatePosterFile } from '../lib/api';
 
 const blankForm = { title: '', description: '', durationMinutes: 120 };
@@ -20,10 +20,13 @@ export default function Movies({
   posterVersion = 0,
   onSave,
   onDelete,
+  onArchive,
+  onPurge,
   onPoster,
   notice,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [archiveFilter, setArchiveFilter] = useState('ACTIVE');
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(blankForm);
@@ -38,11 +41,24 @@ export default function Movies({
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState('');
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiveError, setArchiveError] = useState('');
+  const [purgeTarget, setPurgeTarget] = useState(null);
+  const [purgeError, setPurgeError] = useState('');
   const [confirmRemovePoster, setConfirmRemovePoster] = useState(false);
 
-  const filtered = useMemo(() => movies.filter((movie) =>
-    `${movie.title} ${movie.description || ''}`.toLowerCase().includes(query.trim().toLowerCase())
-  ), [movies, query]);
+  const activeMoviesCount = useMemo(() => movies.filter((m) => !m.archived).length, [movies]);
+  const archivedMoviesCount = useMemo(() => movies.filter((m) => m.archived).length, [movies]);
+
+  const filtered = useMemo(() => movies.filter((movie) => {
+    const matchesQuery = `${movie.title} ${movie.description || ''}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+    const matchesArchive = archiveFilter === 'ALL'
+      || (archiveFilter === 'ACTIVE' && !movie.archived)
+      || (archiveFilter === 'ARCHIVED' && Boolean(movie.archived));
+    return matchesQuery && matchesArchive;
+  }), [movies, query, archiveFilter]);
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
@@ -110,6 +126,36 @@ export default function Movies({
         : error.message;
       setDeleteError(hint);
       notice(hint, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmArchiveMovie() {
+    if (!archiveTarget || !onArchive || busy) return;
+    setBusy(true);
+    setArchiveError('');
+    try {
+      await onArchive(archiveTarget, !archiveTarget.archived);
+      setArchiveTarget(null);
+    } catch (error) {
+      setArchiveError(error.message || 'Unable to update archive status.');
+      notice(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmPurgeMovie() {
+    if (!purgeTarget || !onPurge || busy) return;
+    setBusy(true);
+    setPurgeError('');
+    try {
+      await onPurge(purgeTarget);
+      setPurgeTarget(null);
+    } catch (error) {
+      setPurgeError(error.message || 'Unable to purge movie.');
+      notice(error.message, 'error');
     } finally {
       setBusy(false);
     }
@@ -191,6 +237,30 @@ export default function Movies({
         </button>
       </div>
 
+      <div className="filter-tabs" role="group" aria-label="Filter movies by archive status">
+        <button
+          type="button"
+          className={archiveFilter === 'ACTIVE' ? 'selected' : ''}
+          onClick={() => setArchiveFilter('ACTIVE')}
+        >
+          Active movies <span>{activeMoviesCount}</span>
+        </button>
+        <button
+          type="button"
+          className={archiveFilter === 'ARCHIVED' ? 'selected' : ''}
+          onClick={() => setArchiveFilter('ARCHIVED')}
+        >
+          Archived movies <span>{archivedMoviesCount}</span>
+        </button>
+        <button
+          type="button"
+          className={archiveFilter === 'ALL' ? 'selected' : ''}
+          onClick={() => setArchiveFilter('ALL')}
+        >
+          All <span>{movies.length}</span>
+        </button>
+      </div>
+
       <div className="toolbar">
         <div className="toolbar-hint"><Film size={17} /> {filtered.length} movies</div>
         <span className="toolbar-trailing">JPEG, PNG or WebP posters · max 2 MB</span>
@@ -202,7 +272,10 @@ export default function Movies({
             <article className="movie-card" key={movie.id}>
               <Poster movie={movie} cacheBust={posterVersion} />
               <div className="movie-content">
-                <div className="movie-kicker"><span className="mini-dot" /> CINE CINEMA LIBRARY</div>
+                <div className="movie-badge-row">
+                  <div className="movie-kicker"><span className="mini-dot" /> CINE CINEMA LIBRARY</div>
+                  {movie.archived && <Badge status="archived">Archived</Badge>}
+                </div>
                 <h3>{movie.title}</h3>
                 <p>{movie.description || 'No description provided.'}</p>
                 <div className="movie-meta">
@@ -226,16 +299,41 @@ export default function Movies({
                   >
                     <ImagePlus size={15} /> Poster
                   </button>
-                  <button
-                    type="button"
-                    className="icon-button delete-icon"
-                    onClick={() => { setDeleteError(''); setDeleteTarget(movie); }}
-                    disabled={busy}
-                    aria-label={`Delete ${movie.title}`}
-                    title="Delete movie"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {onArchive && (
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      onClick={() => { setArchiveError(''); setArchiveTarget(movie); }}
+                      disabled={busy}
+                      title={movie.archived ? 'Restore movie' : 'Archive movie'}
+                    >
+                      {movie.archived ? <RotateCcw size={15} /> : <Archive size={15} />}
+                      {movie.archived ? 'Restore' : 'Archive'}
+                    </button>
+                  )}
+                  {movie.archived && onPurge ? (
+                    <button
+                      type="button"
+                      className="icon-button delete-icon"
+                      onClick={() => { setPurgeError(''); setPurgeTarget(movie); }}
+                      disabled={busy}
+                      aria-label={`Purge ${movie.title}`}
+                      title="Permanently purge archived movie"
+                    >
+                      <Flame size={16} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="icon-button delete-icon"
+                      onClick={() => { setDeleteError(''); setDeleteTarget(movie); }}
+                      disabled={busy}
+                      aria-label={`Delete ${movie.title}`}
+                      title="Delete unused movie"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             </article>
@@ -404,15 +502,45 @@ export default function Movies({
 
       {deleteTarget && (
         <ConfirmModal
-          title="Delete movie?"
+          title="Delete unused movie?"
           subtitle={`Movie #${deleteTarget.id} · ${deleteTarget.title}`}
-          message={`Delete “${deleteTarget.title}”? Movies with an uploaded poster or scheduled showtimes cannot be deleted until those items are removed.`}
+          message={`Delete “${deleteTarget.title}”? Movies with an uploaded poster or scheduled showtimes cannot be deleted directly—use Archive instead.`}
           confirmLabel="Delete movie"
           danger
           busy={busy}
           error={deleteError}
           onConfirm={confirmDeleteMovie}
           onCancel={() => setDeleteTarget(null)}
+        />
+      )}
+
+      {archiveTarget && (
+        <ConfirmModal
+          title={archiveTarget.archived ? 'Restore archived movie?' : 'Archive movie?'}
+          subtitle={`Movie #${archiveTarget.id} · ${archiveTarget.title}`}
+          message={archiveTarget.archived
+            ? 'Restoring makes this movie available again for scheduling new showtimes. Past showtimes remain inactive unless manually updated.'
+            : 'Archiving hides this movie from new bookings and deactivates active future showtimes, while keeping all existing customer reservations and payment history safe.'}
+          confirmLabel={archiveTarget.archived ? 'Restore movie' : 'Archive movie'}
+          danger={!archiveTarget.archived}
+          busy={busy}
+          error={archiveError}
+          onConfirm={confirmArchiveMovie}
+          onCancel={() => setArchiveTarget(null)}
+        />
+      )}
+
+      {purgeTarget && (
+        <ConfirmModal
+          title="Permanently purge archived movie?"
+          subtitle={`Movie #${purgeTarget.id} · ${purgeTarget.title}`}
+          message="This irreversible action permanently removes this archived movie, its poster, and completed showtimes. Paid/cancelled reservation history is preserved in the archive table. Blocked if any showtime is upcoming, in-progress, or has unsettled CONFIRMED bookings."
+          confirmLabel="Yes, purge permanently"
+          danger
+          busy={busy}
+          error={purgeError}
+          onConfirm={confirmPurgeMovie}
+          onCancel={() => setPurgeTarget(null)}
         />
       )}
     </>

@@ -2,17 +2,20 @@ package com.cinemaapp.cinema.controller;
 
 import com.cinemaapp.cinema.config.SecurityConfig;
 import com.cinemaapp.cinema.dto.ManagerReservationResponse;
+import com.cinemaapp.cinema.dto.ReservationCancellationResult;
 import com.cinemaapp.cinema.enums.ReservationStatus;
 import com.cinemaapp.cinema.exception.ApiErrorResponseWriter;
 import com.cinemaapp.cinema.exception.ResourceNotFoundException;
 import com.cinemaapp.cinema.service.JwtService;
 import com.cinemaapp.cinema.service.ManagerReservationService;
+import com.cinemaapp.cinema.service.ReservationCancellationService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,6 +26,7 @@ import java.util.List;
 
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,6 +49,9 @@ class ReservationControllerTest {
 
     @MockitoBean
     private ManagerReservationService managerReservationService;
+
+    @MockitoBean
+    private ReservationCancellationService reservationCancellationService;
 
     @MockitoBean
     private JwtService jwtService;
@@ -143,5 +150,30 @@ class ReservationControllerTest {
                         .header("Authorization", "Bearer valid-jwt"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void cancelReservation_withValidManagerJwt_returnsCancelledDto() throws Exception {
+        given(jwtService.extractCinemaId("valid-jwt")).willReturn(1L);
+        given(reservationCancellationService.cancelByManager(VALID_ID, "Customer called"))
+                .willReturn(new ReservationCancellationResult(
+                        VALID_ID, "ACCEPTED", ReservationStatus.CANCELLED, "Customer called", List.of(1, 2),
+                        LocalDateTime.of(2026, 11, 27, 10, 5)
+                ));
+        given(managerReservationService.getReservation(VALID_ID))
+                .willReturn(new ManagerReservationResponse(
+                        VALID_ID, 6L, "Avengers: Endgame", 25L, "John Silva",
+                        List.of(1, 2), new BigDecimal("3000.00"), ReservationStatus.CANCELLED,
+                        "Customer called", LocalDateTime.of(2026, 11, 27, 10, 0),
+                        LocalDateTime.of(2026, 11, 27, 10, 5)
+                ));
+
+        mockMvc.perform(post("/api/reservations/{id}/cancel", VALID_ID)
+                        .header("Authorization", "Bearer valid-jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\": \"Customer called\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.seatNumbers[0]").value(1));
     }
 }
