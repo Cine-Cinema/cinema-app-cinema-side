@@ -50,7 +50,10 @@ public class ChatbotGatewayService {
                 .build();
     }
 
-    public ChatbotController.ChatReply ask(String message) {
+    public ChatbotController.ChatReply ask(
+            String message,
+            Long cinemaId
+    ) {
 
         try {
 
@@ -61,7 +64,7 @@ public class ChatbotGatewayService {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of(
                             "message", message,
-                            "context", chatbotContextService.buildManagerContext()
+                            "context", chatbotContextService.buildManagerContext(cinemaId)
                     ))
                     .retrieve()
                     .body(Map.class);

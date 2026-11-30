@@ -3,6 +3,7 @@ package com.cinemaapp.cinema.chatbot;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 /**
  * Authenticated Manager AI chatbot පණිවිඩ n8n gateway වෙත යොමු කරන REST Controller එකයි.
@@ -38,6 +39,46 @@ public class ChatbotController {
 
         // Let the service communicate with n8n.
         return chatbotService.ask(request.message().trim());
+    }
+
+    /**
+     * Authenticated Cinema Managerගෙන් chatbot message ලබාගනී.
+     *
+     * JWT authentication එකෙන් ලැබෙන cinemaId එක භාවිත කර
+     * නිවැරදි Cinema Profile information ලබාගැනීමට ඉඩ සලසයි.
+     */
+    @PostMapping("/message")
+    public ChatReply sendMessage(
+            @AuthenticationPrincipal Long cinemaId,
+            @RequestBody ChatRequest request
+    ) {
+
+        // 1. Authenticated cinema account එක verify කරනවා.
+        if (cinemaId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Cinema authentication required"
+            );
+        }
+
+        // 2. User message එක validate කරනවා.
+        if (request == null ||
+                request.message() == null ||
+                request.message().isBlank() ||
+                request.message().length() > 300) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Message must contain 1 to 300 characters"
+            );
+        }
+
+        // 3. Message එක සහ authenticated cinemaId එක
+        //    ChatbotGatewayService වෙත යවනවා.
+        return chatbotService.ask(
+                request.message().trim(),
+                cinemaId
+        );
     }
 
     // JSON request structure.
