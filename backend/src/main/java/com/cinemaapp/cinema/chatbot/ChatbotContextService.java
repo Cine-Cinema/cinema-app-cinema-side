@@ -19,6 +19,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.cinemaapp.cinema.dto.CinemaResponse;
+import com.cinemaapp.cinema.service.CinemaProfileService;
+
 /**
  * Cinema Manager AI Bot එකට අවශ්‍ය
  * read-only database information සකස් කරයි.
@@ -40,16 +43,20 @@ public class ChatbotContextService {
 
     private final Clock clock;
 
+    private final CinemaProfileService cinemaProfileService;
+
     public ChatbotContextService(
             MovieRepository movieRepository,
             ShowtimeRepository showtimeRepository,
             CatalogSnapshotService catalogSnapshotService,
+            CinemaProfileService cinemaProfileService,
             Clock clock
     ) {
 
         this.movieRepository = movieRepository;
         this.showtimeRepository = showtimeRepository;
         this.catalogSnapshotService = catalogSnapshotService;
+        this.cinemaProfileService = cinemaProfileService;
         this.clock = clock;
     }
 
@@ -57,9 +64,55 @@ public class ChatbotContextService {
      * Manager chatbot එකට ලබාදෙන
      * database context එක නිර්මාණය කරයි.
      */
-    public Map<String, Object> buildManagerContext() {
+    public Map<String, Object> buildManagerContext(
+            Long cinemaId
+    ) {
 
         LocalDateTime now = LocalDateTime.now(clock);
+
+// =======================================
+// CINEMA PROFILE INFORMATION
+// =======================================
+
+// 1. Authenticated managerගේ Cinema Profile ලබාගන්නවා.
+        CinemaResponse cinema =
+                cinemaProfileService.getProfile(cinemaId);
+
+// 2. AI model එකට ලබාදෙන fields පමණක් තෝරනවා.
+        Map<String, Object> cinemaProfile =
+                new LinkedHashMap<>();
+
+// 3. Cinema name එක එකතු කරනවා.
+        cinemaProfile.put(
+                "name",
+                cinema.getName()
+        );
+
+// 4. Cinema address එක එකතු කරනවා.
+        cinemaProfile.put(
+                "address",
+                cinema.getAddress()
+        );
+
+// 5. Database එකේ phone number field එකක් නැති නිසා
+//    phone number එක නොදන්නා බව සඳහන් කරනවා.
+        cinemaProfile.put(
+                "contactPhone",
+                null
+        );
+
+// 6. Manager login email එක official contact email
+//    ලෙස assume නොකරනවා.
+        cinemaProfile.put(
+                "publicContactEmail",
+                null
+        );
+
+// 7. Website එකක් verify කරලා නැහැ.
+        cinemaProfile.put(
+                "website",
+                null
+        );
 
         // 1. Database එකෙන් movies ලබාගන්නවා.
         List<Movie> allMovies =
@@ -176,6 +229,11 @@ public class ChatbotContextService {
         // 5. n8n වෙත යවන final context එක සකස් කරනවා.
         Map<String, Object> context =
                 new LinkedHashMap<>();
+
+        context.put(
+                "cinemaProfile",
+                cinemaProfile
+        );
 
         context.put(
                 "asOf",
