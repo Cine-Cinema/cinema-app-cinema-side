@@ -24,15 +24,18 @@ public class ChatbotGatewayService {
 
     private final String webhookUrl;
     private final String webhookSecret;
+    private final ChatbotContextService chatbotContextService;
 
     public ChatbotGatewayService(
             RestClient.Builder builder,
             @Value("${app.chatbot.webhook-url}") String webhookUrl,
-            @Value("${app.chatbot.webhook-secret}") String webhookSecret
+            @Value("${app.chatbot.webhook-secret}") String webhookSecret,
+            ChatbotContextService chatbotContextService
     ) {
 
         this.webhookUrl = webhookUrl;
         this.webhookSecret = webhookSecret;
+        this.chatbotContextService = chatbotContextService;
 
         // Configure timeouts specifically for n8n requests.
         SimpleClientHttpRequestFactory factory =
@@ -56,7 +59,10 @@ public class ChatbotGatewayService {
                     .uri(webhookUrl)
                     .header("X-Cine-Chat-Key", webhookSecret)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("message", message))
+                    .body(Map.of(
+                            "message", message,
+                            "context", chatbotContextService.buildManagerContext()
+                    ))
                     .retrieve()
                     .body(Map.class);
 
