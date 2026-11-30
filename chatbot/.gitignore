@@ -1,0 +1,6 @@
+# Keep future local chatbot secrets and credential exports out of Git.
+.env
+.env.*
+!.env.example
+local-files/
+*.sqlite

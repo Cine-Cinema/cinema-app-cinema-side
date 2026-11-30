@@ -20,7 +20,11 @@ repositories {
 }
 
 dependencies {
+    // Spring MVC REST API support
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    // HTTP client support for calling n8n
+    implementation 'org.springframework.boot:spring-boot-starter-restclient'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

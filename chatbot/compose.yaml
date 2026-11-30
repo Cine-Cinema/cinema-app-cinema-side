@@ -1,0 +1,42 @@
+# Cine Cinema — local-only n8n workflow automation (Lesson 3.1)
+# Run from cinema-app-cinema-side/chatbot with: docker compose up -d
+# We intentionally do not expose the editor on the LAN.
+name: cine-cinema-n8n
+
+services:
+  n8n:
+    # Pin a stable release so we don't accidentally upgrade while learning.
+    # Check the currently recommended version before deliberately updating.
+    image: docker.n8n.io/n8nio/n8n:2.49.8
+    restart: unless-stopped
+
+    # Listen on this computer only. Later the Spring Boot backend will
+    # relay authorized chatbot requests; never expose editor credentials.
+    ports:
+      - "127.0.0.1:5678:5678"
+
+    environment:
+      # The n8n interface address/port inside the container.
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+
+      # Dates and scheduled tasks should follow Sri Lanka time.
+      TZ: Asia/Colombo
+      GENERIC_TIMEZONE: Asia/Colombo
+
+      # Secure permissions for n8n's local configuration file.
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+
+    # Provides a hostname that can reach services running on the Docker host,
+    # for example Spring Boot port 8082. We will use it only in a future lesson.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # n8n uses its own persistent SQLite store for workflows, owner login,
+    # credentials and encryption key; this is NOT your cinema_db database.
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

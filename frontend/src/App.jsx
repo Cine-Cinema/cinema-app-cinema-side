@@ -1,0 +1,533 @@
+/**
+ * Cinema Manager application coordinator.
+ *
+ * Responsibilities:
+ *   - Manages manager JWT authentication state in sessionStorage.
+ *   - Enforces route protection: unauthenticated users go to /login; authenticated
+ *     managers visiting /login or /register are redirected to the workspace ('/').
+ *   - Coordinates all REST operations through src/lib/api.js and handles HTTP 401 expiry.
+ *   - Never falls back to fabricated/demo data when backend calls fail.
+ */
+import React, { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Route, Routes, Navigate, useLocation, useNavigate } from 'react-router';
+import { CheckCircle2, AlertCircle, X, RefreshCw } from 'lucide-react';
+import Layout from './components/Layout';
+import Dashboard from './pages/Dashboard';
+import Movies from './pages/Movies';
+import Showtimes from './pages/Showtimes';
+import Seats from './pages/Seats';
+import Reservations from './pages/Reservations';
+import Profile from './pages/Profile';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import {
+  API_PATHS, ApiError, getList, request, normalizeShowtime,
+  normalizeReservation, moviePayload, showtimePayload, profilePayload,
+  validatePosterFile, mergeSeatAvailability,
+} from './lib/api';
+
+function readStoredToken() {
+  if (typeof globalThis.sessionStorage === 'undefined') return '';
+  return globalThis.sessionStorage.getItem('cine_token') || '';
+}
+
+function writeStoredToken(value) {
+  if (typeof globalThis.sessionStorage === 'undefined') return;
+  if (value) {
+    globalThis.sessionStorage.setItem('cine_token', value);
+  } else {
+    globalThis.sessionStorage.removeItem('cine_token');
+  }
+}
+
+/**
+ * Determines whether the current route requires a redirect for auth/public routes.
+ */
+export function resolveRouteRedirect(isAuthenticated, pathname) {
+  const isAuthPage = pathname === '/login' || pathname === '/register';
+  if (isAuthenticated && isAuthPage) return '/';
+  if (!isAuthenticated && !isAuthPage) return '/login';
+  return null;
+}
+
+export function Workspace() {
+  const [token, setToken] = useState(() => readStoredToken());
+  const isAuthenticated = Boolean(token);
+
+  const [movies, setMovies] = useState([]);
+  const [showtimes, setShowtimes] = useState([]);
+  const [reservations, setReservations] = useState([]);
+  const [reservationsFailed, setReservationsFailed] = useState(false);
+  const [cinemaProfile, setCinemaProfile] = useState(null);
+  const [posterVersion, setPosterVersion] = useState(0);
+
+  const [query, setQuery] = useState('');
+  const [refreshing, setRefreshing] = useState(Boolean(token));
+  const [hasLoaded, setHasLoaded] = useState(!token);
+  const [apiErrors, setApiErrors] = useState([]);
+  const [toast, setToast] = useState(null);
+  const [payingReservationId, setPayingReservationId] = useState(null);
+
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+
+  const notice = useCallback((message, type = 'info') => {
+    setToast({ id: Date.now(), message, type });
+  }, []);
+
+  useEffect(() => {
+    setQuery('');
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timeout = setTimeout(() => setToast(null), 5600);
+    return () => clearTimeout(timeout);
+  }, [toast]);
+
+  const disconnect = useCallback((message, type = 'info') => {
+    writeStoredToken('');
+    setToken('');
+    setMovies([]);
+    setShowtimes([]);
+    setReservations([]);
+    setReservationsFailed(false);
+    setCinemaProfile(null);
+    setApiErrors([]);
+    setHasLoaded(true);
+    if (message) notice(message, type);
+  }, [notice]);
+
+  /**
+   * Wraps any authenticated API write/read so an expired/rejected JWT (401)
+   * clears session state and redirects the manager to /login.
+   */
+  const guard = useCallback(async (operation) => {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        disconnect('Your session expired. Please sign in again.', 'error');
+        navigate('/login', { replace: true });
+      }
+      throw error;
+    }
+  }, [disconnect, navigate]);
+
+  /**
+   * Reloads cinema data from Spring Boot REST endpoints:
+   *   1. Movies, showtimes, reservations, and manager profile in parallel.
+   *   2. Authoritative seat availability for each showtime.
+   */
+  const reload = useCallback(async (authToken = token) => {
+    if (!authToken) return;
+    setRefreshing(true);
+    setApiErrors([]);
+
+    try {
+      const [moviesResult, showtimesResult, reservationsResult, profileResult] =
+        await Promise.allSettled([
+          request(API_PATHS.movies, { token: authToken }),
+          request(API_PATHS.showtimes, { token: authToken }),
+          request(API_PATHS.reservations, { token: authToken }),
+          request(API_PATHS.profile, { token: authToken }),
+        ]);
+
+      // Any 401 means the JWT is invalid or expired; abort before rendering partial state.
+      for (const settled of [moviesResult, showtimesResult, reservationsResult, profileResult]) {
+        if (settled.status === 'rejected' &&
+            settled.reason instanceof ApiError &&
+            settled.reason.status === 401) {
+          throw settled.reason;
+        }
+      }
+
+      const errors = [];
+      let loadedMovies = [];
+
+      if (moviesResult.status === 'fulfilled') {
+        try {
+          loadedMovies = getList(moviesResult.value, 'Movies');
+          setMovies(loadedMovies);
+        } catch (error) {
+          setMovies([]);
+          errors.push(`Movies: ${error.message}`);
+        }
+      } else {
+        setMovies([]);
+        errors.push(`Movies: ${moviesResult.reason.message}`);
+      }
+
+      if (showtimesResult.status === 'fulfilled') {
+        try {
+          const normalized = getList(showtimesResult.value, 'Showtimes')
+            .map((item) => normalizeShowtime(item, loadedMovies));
+
+          const enriched = await Promise.all(normalized.map(async (showtime) => {
+            const id = showtime.showtimeId;
+            try {
+              const seats = await request(API_PATHS.showtimeSeats(id), { token: authToken });
+              return mergeSeatAvailability(showtime, seats);
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 401) throw error;
+              errors.push(`Seats for showtime #${id}: ${error.message}`);
+              return { ...showtime, reservedSeats: null, availableSeats: null };
+            }
+          }));
+          setShowtimes(enriched);
+        } catch (error) {
+          setShowtimes([]);
+          errors.push(`Showtimes: ${error.message}`);
+        }
+      } else {
+        setShowtimes([]);
+        errors.push(`Showtimes: ${showtimesResult.reason.message}`);
+      }
+
+      if (reservationsResult.status === 'fulfilled') {
+        try {
+          setReservations(
+            getList(reservationsResult.value, 'Reservations').map(normalizeReservation)
+          );
+          setReservationsFailed(false);
+        } catch (error) {
+          setReservations([]);
+          setReservationsFailed(true);
+          errors.push(`Reservations: ${error.message}`);
+        }
+      } else {
+        setReservations([]);
+        setReservationsFailed(true);
+        errors.push(`Reservations: ${reservationsResult.reason.message}`);
+      }
+
+      if (profileResult.status === 'fulfilled') {
+        if (profileResult.value && typeof profileResult.value === 'object') {
+          setCinemaProfile(profileResult.value);
+        } else {
+          setCinemaProfile(null);
+          errors.push('Profile: unexpected response format.');
+        }
+      } else {
+        setCinemaProfile(null);
+        errors.push(`Profile: ${profileResult.reason.message}`);
+      }
+
+      setApiErrors(errors);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        disconnect('Session expired. Please sign in again.', 'error');
+        navigate('/login', { replace: true });
+      } else {
+        setApiErrors([error.message]);
+      }
+    } finally {
+      setRefreshing(false);
+      setHasLoaded(true);
+    }
+  }, [token, disconnect, navigate]);
+
+  useEffect(() => {
+    if (token) reload(token);
+  }, [token, reload]);
+
+  function connect(newToken) {
+    writeStoredToken(newToken);
+    setMovies([]);
+    setShowtimes([]);
+    setReservations([]);
+    setReservationsFailed(false);
+    setCinemaProfile(null);
+    setApiErrors([]);
+    setHasLoaded(false);
+    setToken(newToken);
+  }
+
+  /**
+   * Refreshes seat availability for a single showtime on demand from the Seats page.
+   */
+  async function refreshShowtimeSeats(showtimeId) {
+    const seats = await guard(() =>
+      request(API_PATHS.showtimeSeats(showtimeId), { token })
+    );
+    setShowtimes((rows) => rows.map((row) =>
+      String(row.showtimeId) === String(showtimeId)
+        ? mergeSeatAvailability(row, seats)
+        : row
+    ));
+    notice(`Seat availability refreshed for showtime #${showtimeId}.`, 'success');
+  }
+
+  async function saveMovie(form, existing) {
+    const payload = moviePayload(form);
+    await guard(() => request(
+      existing ? `${API_PATHS.movies}/${existing.id}` : API_PATHS.movies,
+      { token, method: existing ? 'PUT' : 'POST', body: payload }
+    ));
+    await reload();
+    notice(existing ? 'Movie updated successfully.' : 'Movie created successfully.', 'success');
+  }
+
+  async function deleteMovie(movie) {
+    await guard(() => request(`${API_PATHS.movies}/${movie.id}`, {
+      token,
+      method: 'DELETE',
+    }));
+    await reload();
+    notice('Movie deleted.', 'success');
+  }
+
+  async function changePoster(movie, action, file) {
+    if (action !== 'delete') {
+      validatePosterFile(file);
+    }
+
+    const body = action === 'delete' ? undefined : new FormData();
+    // MoviePosterController expects multipart form part named "file".
+    if (body) body.append('file', file);
+
+    await guard(() => request(API_PATHS.moviePoster(movie.id), {
+      token,
+      method: action === 'delete' ? 'DELETE' : action === 'replace' ? 'PUT' : 'POST',
+      body,
+    }));
+
+    // Increment revision so <img> URLs bust the browser cache after replace/delete.
+    setPosterVersion((v) => v + 1);
+    await reload();
+    notice(action === 'delete' ? 'Poster removed.' : 'Poster saved.', 'success');
+  }
+
+  async function saveShowtime(form, existing) {
+    const payload = showtimePayload(form);
+    await guard(() => request(
+      existing ? `${API_PATHS.showtimes}/${existing.showtimeId}` : API_PATHS.showtimes,
+      { token, method: existing ? 'PUT' : 'POST', body: payload }
+    ));
+    await reload();
+    notice(existing ? 'Showtime updated successfully.' : 'Showtime scheduled successfully.', 'success');
+  }
+
+  async function toggleShowtime(showtime) {
+    const id = showtime.showtimeId;
+    const active = !showtime.active;
+    await guard(() => request(API_PATHS.showtimeStatus(id), {
+      token,
+      method: 'PATCH',
+      body: { active },
+    }));
+    await reload();
+    notice(`Showtime ${active ? 'activated' : 'deactivated'}.`, 'success');
+  }
+
+  async function saveProfile(form) {
+    const payload = profilePayload(form);
+    const updated = await guard(() => request(API_PATHS.profile, {
+      token,
+      method: 'PUT',
+      body: payload,
+    }));
+    setCinemaProfile(updated);
+    notice('Cinema profile updated.', 'success');
+    return updated;
+  }
+
+  /**
+   * Marks a CONFIRMED reservation as PAID through PUT /api/reservations/{id}/paid.
+   * Always reloads committed state from the backend rather than mutating locally.
+   */
+  async function payReservation(reservation) {
+    const id = reservation.reservationId ?? reservation.id;
+    if (String(reservation.status).toUpperCase() !== 'CONFIRMED') {
+      throw new Error('Only confirmed reservations can be marked paid.');
+    }
+    if (payingReservationId) {
+      throw new Error('Another payment update is already in progress.');
+    }
+
+    const path = API_PATHS.markPaid(id);
+    if (!path || !API_PATHS.markPaidMethod) {
+      throw new Error('Invalid reservation identifier.');
+    }
+
+    setPayingReservationId(id);
+    try {
+      await guard(() => request(path, { token, method: API_PATHS.markPaidMethod }));
+      await reload();
+      notice('Reservation marked as paid.', 'success');
+    } catch (error) {
+      notice(`Payment not updated: ${error.message}`, 'error');
+      throw error;
+    } finally {
+      setPayingReservationId(null);
+    }
+  }
+
+  return (
+    <>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            isAuthenticated
+              ? <Navigate to="/" replace />
+              : <Login onLogin={connect} notice={notice} />
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            isAuthenticated
+              ? <Navigate to="/" replace />
+              : <Register notice={notice} />
+          }
+        />
+        <Route
+          path="/*"
+          element={
+            !isAuthenticated ? (
+              <Navigate to="/login" replace state={{ from: `${pathname}${search || ''}` }} />
+            ) : (
+              <Layout
+                logout={disconnect}
+                query={query}
+                setQuery={setQuery}
+                notice={notice}
+                refresh={() => reload()}
+                refreshing={refreshing}
+                cinemaName={cinemaProfile?.name}
+                cinemaEmail={cinemaProfile?.email}
+              >
+                {apiErrors.length > 0 && (
+                  <section className="api-error-panel" role="alert">
+                    <div className="api-error-text">
+                      <AlertCircle size={20} />
+                      <div>
+                        <strong>Some cinema data could not be loaded</strong>
+                        <ul>{apiErrors.map((err, i) => <li key={i}>{err}</li>)}</ul>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => reload()}
+                      disabled={refreshing}
+                    >
+                      <RefreshCw size={16} className={refreshing ? 'spin' : ''} /> Retry
+                    </button>
+                  </section>
+                )}
+
+                {!hasLoaded ? (
+                  <div className="api-loading-state" role="status">
+                    <RefreshCw size={22} className="spin" /> Loading cinema workspace…
+                  </div>
+                ) : (
+                  <Routes>
+                    <Route
+                      path="/"
+                      element={
+                        <Dashboard
+                          movies={movies}
+                          showtimes={showtimes}
+                          reservations={reservations}
+                          reservationsAvailable={!reservationsFailed}
+                          query={query}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/movies"
+                      element={
+                        <Movies
+                          movies={movies}
+                          query={query}
+                          posterVersion={posterVersion}
+                          onSave={saveMovie}
+                          onDelete={deleteMovie}
+                          onPoster={changePoster}
+                          notice={notice}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/showtimes"
+                      element={
+                        <Showtimes
+                          showtimes={showtimes}
+                          movies={movies}
+                          query={query}
+                          onSave={saveShowtime}
+                          onToggle={toggleShowtime}
+                          notice={notice}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/seats"
+                      element={
+                        <Seats
+                          showtimes={showtimes}
+                          movies={movies}
+                          query={query}
+                          onRefreshSeats={refreshShowtimeSeats}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/reservations"
+                      element={
+                        <Reservations
+                          reservations={reservations}
+                          showtimes={showtimes}
+                          query={query}
+                          onPay={payReservation}
+                          hasLoadError={reservationsFailed}
+                          onRetry={() => reload()}
+                          payingReservationId={payingReservationId}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/profile"
+                      element={
+                        <Profile
+                          profile={cinemaProfile}
+                          loading={refreshing && !cinemaProfile}
+                          onSaveProfile={saveProfile}
+                          onReload={() => reload()}
+                          notice={notice}
+                        />
+                      }
+                    />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                )}
+              </Layout>
+            )
+          }
+        />
+      </Routes>
+
+      {toast && (
+        <div className={`toast ${toast.type}`} role="status" aria-live="polite">
+          <span>
+            {toast.type === 'error' ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
+          </span>
+          <p>{toast.message}</p>
+          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss notification">
+            <X size={18} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Workspace />
+    </BrowserRouter>
+  );
+}

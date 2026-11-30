@@ -1,0 +1,514 @@
+/**
+ * Centralized Cinema REST API client and domain normalization helpers.
+ *
+ * Every endpoint path below was verified directly against the Spring Boot controllers
+ * in backend/src/main/java/com/cinemaapp/cinema/controller/:
+ *   - AuthController:           POST /api/auth/register | POST /api/auth/login
+ *   - CinemaProfileController:  GET, PUT /api/cinema/profile
+ *   - MovieController:          GET, POST /api/movies | GET, PUT, DELETE /api/movies/{id}
+ *   - MoviePosterController:    GET, POST, PUT, DELETE /api/movies/{movieId}/poster
+ *   - ShowtimeController:       GET, POST /api/showtimes | GET, PUT /api/showtimes/{id}
+ *                               PATCH /api/showtimes/{id}/status | GET /api/showtimes/{id}/seats
+ *   - ReservationController:    GET /api/reservations | GET /api/reservations/{id}
+ *                               PUT /api/reservations/{id}/paid
+ *
+ * In development, Vite proxies /api/* to Spring Boot on port 8082.
+ * React never connects directly to Kafka, gRPC, or PostgreSQL.
+ */
+
+const CINEMA_TIME_ZONE = 'Asia/Colombo';
+const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Allows optional environment path overrides only if they are safe relative /api paths,
+ * preventing JWT tokens from ever being sent to an external or arbitrary host.
+ */
+function configuredApiPath(input) {
+  const path = String(input || '').trim();
+  return /^\/api\/[A-Za-z0-9/_-]+$/.test(path) ? path : null;
+}
+
+function configuredPaidPath(template, reservationId) {
+  const path = String(template || '').trim();
+  if (!/^\/api\/[A-Za-z0-9/_{}-]+$/.test(path) ||
+      (path.match(/\{id\}/g) || []).length !== 1 ||
+      !UUID_REGEX.test(String(reservationId || '').trim())) {
+    return null;
+  }
+  return path.replace('{id}', encodeURIComponent(String(reservationId).trim()));
+}
+
+const metaEnv = import.meta.env ?? {};
+
+export const API_PATHS = Object.freeze({
+  register: '/api/auth/register',
+  login: '/api/auth/login',
+  movies: '/api/movies',
+  showtimes: '/api/showtimes',
+  profile: '/api/cinema/profile',
+  moviePoster: (id) => `/api/movies/${encodeURIComponent(id)}/poster`,
+  showtimeSeats: (id) => `/api/showtimes/${encodeURIComponent(id)}/seats`,
+  showtimeStatus: (id) => `/api/showtimes/${encodeURIComponent(id)}/status`,
+  reservations: configuredApiPath(metaEnv.VITE_RESERVATIONS_LIST_PATH) || '/api/reservations',
+  markPaid: (id) => configuredPaidPath(
+    metaEnv.VITE_RESERVATION_PAID_PATH_TEMPLATE || '/api/reservations/{id}/paid',
+    id
+  ),
+  markPaidMethod: ['PUT', 'PATCH', 'POST'].includes(metaEnv.VITE_RESERVATION_PAID_METHOD)
+    ? metaEnv.VITE_RESERVATION_PAID_METHOD
+    : 'PUT',
+});
+
+const origin = (metaEnv.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+/**
+ * Standardized API error carrying HTTP status and optional Bean Validation field errors.
+ */
+export class ApiError extends Error {
+  constructor(message, status = 0, fieldErrors = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+/**
+ * Extracts a human-readable error message from Spring Boot responses.
+ * Handles both ApiErrorResponse ({ message, status, error, path }) and
+ * MethodArgumentNotValidException maps ({ fieldName: "validation message" }).
+ */
+function extractErrorDetails(result, status) {
+  if (typeof result === 'string' && result.trim()) {
+    return { message: result.trim(), fieldErrors: null };
+  }
+
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const directMessage = result.message || result.detail || result.reason || result.error;
+    if (typeof directMessage === 'string' && directMessage.trim()) {
+      return { message: directMessage.trim(), fieldErrors: null };
+    }
+
+    // Spring's GlobalExceptionHandler.handleValidationErrors returns { field: errorText }
+    const fieldMessages = Object.entries(result)
+      .filter(([, value]) => typeof value === 'string' && value.trim())
+      .map(([, value]) => value.trim());
+
+    if (fieldMessages.length > 0) {
+      return {
+        message: fieldMessages.join(' · '),
+        fieldErrors: result,
+      };
+    }
+  }
+
+  return {
+    message: `Request failed (HTTP ${status}).`,
+    fieldErrors: null,
+  };
+}
+
+/**
+ * Executes an authenticated or public REST request against the Cinema backend.
+ * Supports JSON payloads, multipart FormData uploads, and empty 204 responses.
+ */
+export async function request(path, { token, method = 'GET', body, headers: custom = {}, signal } = {}) {
+  if (!path) {
+    throw new ApiError('Requested service endpoint is unavailable.');
+  }
+
+  const headers = { ...custom };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  // Never set Content-Type manually for FormData: the browser adds the multipart boundary.
+  if (body !== undefined && !(body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  let response;
+  try {
+    response = await fetch(`${origin}${path}`, {
+      method,
+      headers,
+      signal,
+      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    throw new ApiError('Unable to reach the server. Please check your connection and try again.');
+  }
+
+  const raw = await response.text();
+  let result = raw;
+  try {
+    result = raw ? JSON.parse(raw) : null;
+  } catch {
+    // Plain text responses stay as raw strings.
+  }
+
+  if (!response.ok) {
+    const { message, fieldErrors } = extractErrorDetails(result, response.status);
+    throw new ApiError(message, response.status, fieldErrors);
+  }
+
+  return result;
+}
+
+/**
+ * Unwraps array responses or common paginated wrapper shapes.
+ * An unexpected shape raises an error rather than pretending records are empty.
+ */
+export function getList(value, label = 'Records') {
+  if (Array.isArray(value)) return value;
+  for (const data of [value?.content, value?.data, value?.items, value?.results]) {
+    if (Array.isArray(data)) return data;
+  }
+  throw new ApiError(`${label}: unexpected response format received from the server.`);
+}
+
+/**
+ * Validates RegisterRequest fields client-side before calling POST /api/auth/register.
+ * Confirms password match locally and excludes confirmPassword from the outgoing JSON payload
+ * to match backend RegisterRequest.java exactly.
+ */
+export function registerPayload(form) {
+  const name = String(form.name || '').trim();
+  const address = String(form.address || '').trim();
+  const email = String(form.email || '').trim().toLowerCase();
+  const password = String(form.password || '');
+  const confirmPassword = String(form.confirmPassword || '');
+
+  if (!name) throw new Error('Cinema or manager name is required.');
+  if (name.length > 100) throw new Error('Name cannot exceed 100 characters.');
+  if (address.length > 200) throw new Error('Address cannot exceed 200 characters.');
+  if (!email) throw new Error('Email address is required.');
+  if (email.length > 100) throw new Error('Email cannot exceed 100 characters.');
+  if (!EMAIL_REGEX.test(email)) throw new Error('Please provide a valid email address.');
+  if (!password) throw new Error('Password is required.');
+  if (password.length < 8 || password.length > 100) {
+    throw new Error('Password must contain between 8 and 100 characters.');
+  }
+  if (password !== confirmPassword) {
+    throw new Error('Passwords do not match.');
+  }
+
+  return {
+    name,
+    address: address || null,
+    email,
+    password,
+  };
+}
+
+/**
+ * Registers a manager account via POST /api/auth/register.
+ * Backend returns CinemaResponse (id, name, address, email) without a JWT,
+ * so the user signs in separately at /login.
+ */
+export async function register(form) {
+  const payload = registerPayload(form);
+  return request(API_PATHS.register, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+/**
+ * Signs in via POST /api/auth/login and extracts the JWT Bearer token.
+ */
+export async function login(email, password) {
+  const cleanEmail = String(email || '').trim();
+  if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  if (!password) {
+    throw new Error('Please enter your password.');
+  }
+
+  const data = await request(API_PATHS.login, {
+    method: 'POST',
+    body: { email: cleanEmail, password },
+  });
+  const token = typeof data === 'string'
+    ? data
+    : data?.accessToken || data?.token || data?.jwt || data?.data?.token;
+  if (!token) {
+    throw new ApiError('Authentication response did not contain a valid token.');
+  }
+  return { token, result: data };
+}
+
+/**
+ * Validates MovieRequest fields before sending POST/PUT /api/movies.
+ */
+export function moviePayload(form) {
+  const title = String(form.title || '').trim();
+  const description = String(form.description || '').trim();
+  const durationMinutes = Number(form.durationMinutes);
+
+  if (!title) throw new Error('Movie title is required.');
+  if (title.length > 150) throw new Error('Movie title cannot exceed 150 characters.');
+  if (description.length > 500) throw new Error('Description cannot exceed 500 characters.');
+  if (!Number.isInteger(durationMinutes) || durationMinutes <= 0) {
+    throw new Error('Movie duration must be a positive whole number of minutes.');
+  }
+
+  return { title, description, durationMinutes };
+}
+
+/**
+ * Validates UpdateCinemaProfileRequest fields before sending PUT /api/cinema/profile.
+ */
+export function profilePayload(form) {
+  const name = String(form.name || '').trim();
+  const address = String(form.address || '').trim();
+  const email = String(form.email || '').trim();
+
+  if (!name) throw new Error('Cinema name is required.');
+  if (name.length > 100) throw new Error('Cinema name cannot exceed 100 characters.');
+  if (address.length > 200) throw new Error('Address cannot exceed 200 characters.');
+  if (!email) throw new Error('Email is required.');
+  if (email.length > 100) throw new Error('Email cannot exceed 100 characters.');
+  if (!EMAIL_REGEX.test(email)) {
+    throw new Error('Please provide a valid email address.');
+  }
+
+  return { name, address, email };
+}
+
+/**
+ * Builds and validates the exact ShowtimeRequest JSON payload expected by Spring Boot.
+ * ShowtimeService enforces future-time checks (Asia/Colombo) and single-hall overlap rules.
+ */
+export function showtimePayload(form) {
+  const payload = {
+    movieId: Number(form.movieId),
+    showDate: String(form.showDate || '').trim(),
+    showTime: String(form.showTime || '').slice(0, 5),
+    price: Number(form.price),
+    totalSeats: Number(form.totalSeats),
+    seatsPerRow: Number(form.seatsPerRow),
+  };
+
+  if (!Number.isInteger(payload.movieId) || payload.movieId <= 0) {
+    throw new Error('Choose a valid movie.');
+  }
+  if (!/^\d{4}-\d\d-\d\d$/.test(payload.showDate)) {
+    throw new Error('Choose a valid date (YYYY-MM-DD).');
+  }
+  if (!/^\d\d:\d\d$/.test(payload.showTime)) {
+    throw new Error('Choose a valid start time (HH:mm).');
+  }
+  if (!Number.isFinite(payload.price) || payload.price <= 0 || payload.price > 99999999.99) {
+    throw new Error('Ticket price must be greater than zero and within 8 integer digits.');
+  }
+  if (Math.round(payload.price * 100) !== payload.price * 100) {
+    throw new Error('Ticket price can have at most 2 decimal places.');
+  }
+  if (!Number.isInteger(payload.totalSeats) || payload.totalSeats <= 0) {
+    throw new Error('Total seats must be a positive integer.');
+  }
+  if (!Number.isInteger(payload.seatsPerRow) || payload.seatsPerRow <= 0 || payload.seatsPerRow > payload.totalSeats) {
+    throw new Error('Seats per row must be positive and cannot exceed total seats.');
+  }
+
+  return payload;
+}
+
+/**
+ * Performs fast client-side poster checks before uploading.
+ * MoviePosterService still validates real image bytes and dimensions server-side.
+ */
+export function validatePosterFile(file) {
+  if (!file) throw new Error('Choose an image first.');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Only JPEG, PNG, or WebP posters are accepted.');
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    throw new Error('Poster must be no larger than 2 MB.');
+  }
+}
+
+export function money(value) {
+  if (value == null || value === '' || Number.isNaN(Number(value))) return '—';
+  return `Rs. ${Number(value).toLocaleString('en-LK', { maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Returns today's ISO date (YYYY-MM-DD) in Asia/Colombo instead of UTC.
+ */
+export function todayInColombo() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: CINEMA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+/**
+ * Formats an ISO date string (YYYY-MM-DD) in Asia/Colombo without UTC day-shift bugs.
+ */
+export function niceDate(value) {
+  if (!value) return '—';
+  const isoDay = String(value).slice(0, 10);
+  if (!/^\d{4}-\d\d-\d\d$/.test(isoDay)) return String(value);
+  const date = new Date(`${isoDay}T12:00:00+05:30`);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString('en-US', {
+        timeZone: CINEMA_TIME_ZONE,
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+}
+
+/**
+ * Returns day and uppercase month parts for Dashboard screening badges in Asia/Colombo.
+ */
+export function niceDateParts(value) {
+  const isoDay = String(value || '').slice(0, 10);
+  if (!/^\d{4}-\d\d-\d\d$/.test(isoDay)) return { day: '—', month: '' };
+  const date = new Date(`${isoDay}T12:00:00+05:30`);
+  if (Number.isNaN(date.getTime())) return { day: '—', month: '' };
+  return {
+    day: date.toLocaleDateString('en-US', { timeZone: CINEMA_TIME_ZONE, day: '2-digit' }),
+    month: date.toLocaleDateString('en-US', { timeZone: CINEMA_TIME_ZONE, month: 'short' }).toUpperCase(),
+  };
+}
+
+/**
+ * Formats LocalDateTime strings emitted by Spring Boot in Asia/Colombo.
+ * Offset-less ISO timestamps from PostgreSQL/Java LocalDateTime are treated as +05:30.
+ */
+export function niceDateTime(value) {
+  if (!value) return '—';
+  const raw = String(value).trim();
+  const hasZone = /([zZ]|[+-]\d\d:\d\d)$/.test(raw);
+  const date = new Date(hasZone ? raw : `${raw}+05:30`);
+  if (Number.isNaN(date.getTime())) return raw;
+  return date.toLocaleString('en-LK', {
+    timeZone: CINEMA_TIME_ZONE,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export const shortTime = (value) => String(value || '').slice(0, 5) || '—';
+
+/**
+ * Checks whether a showtime start (showDate + showTime in Asia/Colombo) is still in the future.
+ */
+export function isUpcomingShowtime(showDate, showTime, nowMs = Date.now()) {
+  const day = String(showDate || '').slice(0, 10);
+  const time = String(showTime || '00:00').slice(0, 5);
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d\d:\d\d$/.test(time)) return false;
+  const timestamp = Date.parse(`${day}T${time}:00+05:30`);
+  return !Number.isNaN(timestamp) && timestamp >= nowMs;
+}
+
+/**
+ * Normalizes a ShowtimeResponse DTO for consistent display across pages.
+ * Never invents missing reservedSeats numbers.
+ */
+export function normalizeShowtime(s, movies = []) {
+  const movieId = s.movieId ?? s.movie?.id;
+  const movie = movies.find((m) => String(m.id) === String(movieId));
+  const totalSeats = s.totalSeats == null ? null : Number(s.totalSeats);
+  const reservedSeats = Array.isArray(s.reservedSeats) ? s.reservedSeats.map(Number) : null;
+  return {
+    ...s,
+    id: s.id ?? s.showtimeId,
+    showtimeId: s.showtimeId ?? s.id,
+    movieId,
+    title: s.title || s.movieTitle || s.movie?.title || movie?.title || 'Untitled movie',
+    totalSeats,
+    reservedSeats,
+    seatsPerRow: s.seatsPerRow == null ? null : Number(s.seatsPerRow),
+    price: s.price == null ? null : Number(s.price),
+    availableSeats: s.availableSeats != null
+      ? Number(s.availableSeats)
+      : reservedSeats && totalSeats != null
+        ? totalSeats - reservedSeats.length
+        : null,
+    active: s.active ?? true,
+  };
+}
+
+/**
+ * Merges GET /api/showtimes/{id}/seats into a normalized showtime object.
+ * If seat numbers are unrecognized or invalid, keeps reservedSeats as null
+ * so the seat map shows an explicit warning instead of coloring seats green.
+ */
+export function mergeSeatAvailability(showtime, seats) {
+  if (!seats || typeof seats !== 'object') {
+    throw new ApiError('Seat availability response format is invalid.');
+  }
+
+  let reserved = Array.isArray(seats.reservedSeats) ? seats.reservedSeats.map(Number) : null;
+  if (!reserved && Array.isArray(seats.seats)) {
+    const entries = seats.seats;
+    const hasStatus = entries.every(
+      (item) => item && typeof item === 'object' && (item.status != null || item.reserved != null)
+    );
+    if (hasStatus) {
+      reserved = entries
+        .filter((item) => item.reserved === true ||
+          ['RESERVED', 'BOOKED', 'PAID', 'OCCUPIED'].includes(String(item.status || '').toUpperCase()))
+        .map((item) => Number(item.seatNumber ?? item.number));
+    }
+  }
+
+  if (reserved && reserved.some((n) => !Number.isInteger(n) || n < 1)) {
+    reserved = null;
+  }
+
+  const totalSeats = Number(seats.totalSeats ?? showtime.totalSeats);
+  const seatsPerRow = Number(seats.seatsPerRow ?? showtime.seatsPerRow);
+
+  return {
+    ...showtime,
+    reservedSeats: reserved,
+    totalSeats: Number.isFinite(totalSeats) ? totalSeats : showtime.totalSeats,
+    seatsPerRow: Number.isFinite(seatsPerRow) ? seatsPerRow : showtime.seatsPerRow,
+    availableSeats: seats.availableSeats != null
+      ? Number(seats.availableSeats)
+      : reserved && Number.isFinite(totalSeats)
+        ? totalSeats - reserved.length
+        : null,
+    active: seats.active != null ? Boolean(seats.active) : showtime.active,
+  };
+}
+
+/**
+ * Normalizes ManagerReservationResponse records from GET /api/reservations.
+ */
+export function normalizeReservation(r) {
+  if (!r || typeof r !== 'object') {
+    throw new ApiError('Reservation record is not a valid object.');
+  }
+  const source = r.seatNumbers ?? r.seats ?? r.reservationSeats;
+  const seatNumbers = Array.isArray(source)
+    ? source
+        .map((s) => (typeof s === 'object' ? s.seatNumber : s))
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0)
+    : null;
+
+  return {
+    ...r,
+    id: r.id ?? r.reservationId,
+    reservationId: r.reservationId ?? r.id,
+    seatNumbers,
+    totalAmount: r.totalAmount ?? r.total_amount ?? null,
+    status: String(r.status ?? 'UNKNOWN').toUpperCase(),
+    reason: r.reason ?? null,
+  };
+}

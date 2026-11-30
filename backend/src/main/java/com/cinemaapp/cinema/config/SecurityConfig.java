@@ -71,6 +71,12 @@ public class SecurityConfig {
                                 "/api/auth/login"
                         ).permitAll()
 
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/chatbot/message"
+                        ).authenticated()
+
                         // Public movie poster download endpoint so frontend <img> tags and external
                         // services can display posters without requiring a manager JWT
                         .requestMatchers(
