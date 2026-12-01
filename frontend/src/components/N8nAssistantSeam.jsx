@@ -195,13 +195,46 @@ const history = messages
 
     } catch (err) {
 
-      // Display a useful error.
-      setError(
-        err?.message ||
-        'Unable to contact the AI assistant.'
-      );
+  // Rate limit reached.
+  if (err?.status === 429) {
 
-    } finally {
+    setError(
+      'You have sent too many messages. ' +
+      'Please try again shortly.'
+    );
+
+  }
+
+  // n8n or AI service unavailable.
+  else if (err?.status === 503) {
+
+    setError(
+      'The AI assistant is temporarily unavailable. ' +
+      'Please try again later.'
+    );
+
+  }
+
+  // Invalid AI response.
+  else if (err?.status === 502) {
+
+    setError(
+      'The AI assistant returned an invalid response.'
+    );
+
+  }
+
+  // Other API errors.
+  else {
+
+    setError(
+      err?.message ||
+      'Unable to contact the AI assistant.'
+    );
+
+  }
+
+} finally {
 
       setLoading(false);
 
