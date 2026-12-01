@@ -1,3 +1,9 @@
+> **මෙම කොටස පරණ implementation එක විස්තර කරයි. වර්තමාන implementation සඳහා මෙහි සඳහන් updated workflow documentation බලන්න:**
+> [docs/README.md](../docs/README.md) · [docs/workflows/README.md](../docs/workflows/README.md) · [frontend/README.md](./README.md)
+> *(සටහන: මෙම පැරණි සටහනෙන් පසුව Manager Reservations REST APIs, Cancellation, Archive, Price Update, Movie Archive/Purge, Register page, සහ AI Chatbot සියල්ල ක්‍රියාත්මක කර ඇත.)*
+
+---
+
 # Cine Cinema — Lesson 2.5: Live Manager Actions + Responsive White UI
 
 ## What this contains

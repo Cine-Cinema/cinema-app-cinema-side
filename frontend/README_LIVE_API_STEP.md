@@ -1,3 +1,9 @@
+> **මෙම කොටස පරණ implementation එක විස්තර කරයි. වර්තමාන implementation සඳහා මෙහි සඳහන් updated workflow documentation බලන්න:**
+> [docs/README.md](../docs/README.md) · [docs/workflows/README.md](../docs/workflows/README.md) · [frontend/README.md](./README.md)
+> *(සටහන: වර්තමාන UI එකේ `Preview mode` ඉවත් කර ඇති අතර Showtimes, Posters, Profile, Reservations, සහ Chatbot සියල්ල live Spring Boot REST endpoints සමඟ සම්බන්ධ කර ඇත.)*
+
+---
+
 # Cine Cinema — Frontend Lesson 2.4: Safe Live API Integration
 
 This is an **overlay** for the responsive white/violet React frontend from Lesson 2.3. It does NOT replace your full frontend.

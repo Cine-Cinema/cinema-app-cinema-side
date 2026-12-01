@@ -1,3 +1,9 @@
+> **මෙම කොටස පරණ implementation එක විස්තර කරයි. වර්තමාන implementation සඳහා මෙහි සඳහන් updated workflow documentation බලන්න:**
+> මෙම යෝජිත REST කොන්ත්‍රාත්තුව දැන් [ReservationController.java](../backend/src/main/java/com/cinemaapp/cinema/controller/ReservationController.java) සහ [ManagerReservationService.java](../backend/src/main/java/com/cinemaapp/cinema/service/ManagerReservationService.java) මඟින් **සම්පූර්ණයෙන් ක්‍රියාත්මක කර ඇත**.
+> බලන්න: [docs/reference/API_ENDPOINT_REFERENCE_SI.md](../docs/reference/API_ENDPOINT_REFERENCE_SI.md) · [docs/workflows/13_RESERVATION_PAYMENT_SI.md](../docs/workflows/13_RESERVATION_PAYMENT_SI.md) · [docs/workflows/14_RESERVATION_CANCELLATION_SI.md](../docs/workflows/14_RESERVATION_CANCELLATION_SI.md)
+
+---
+
 # Backend handoff — Manager Reservation REST endpoints (proposed, NOT yet verified)
 
 ## Evidence & limitation

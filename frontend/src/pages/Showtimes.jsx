@@ -346,16 +346,18 @@ export default function Showtimes({
                       </td>
                       <td data-label="Actions">
                         <div className="showtime-row-actions">
-                          <button
-                            type="button"
-                            className="icon-button"
-                            title="Edit showtime"
-                            aria-label={`Edit showtime ${s.showtimeId}`}
-                            onClick={() => openEdit(s)}
-                            disabled={busy}
-                          >
-                            <Pencil size={17} />
-                          </button>
+                          {s.lifecycleStatus === 'UPCOMING' && (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              title="Edit showtime"
+                              aria-label={`Edit showtime ${s.showtimeId}`}
+                              onClick={() => openEdit(s)}
+                              disabled={busy}
+                            >
+                              <Pencil size={17} />
+                            </button>
+                          )}
                           {onUpdatePrice && s.lifecycleStatus === 'UPCOMING' && (
                             <button
                               type="button"
@@ -372,16 +374,18 @@ export default function Showtimes({
                               <Tag size={17} />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className="icon-button"
-                            title={s.active ? 'Deactivate showtime' : 'Activate showtime'}
-                            aria-label={`${s.active ? 'Deactivate' : 'Activate'} showtime ${s.showtimeId}`}
-                            onClick={() => { setToggleError(''); setToggleTarget(s); }}
-                            disabled={busy}
-                          >
-                            <Power size={17} />
-                          </button>
+                          {(s.lifecycleStatus === 'UPCOMING' || s.active) && (
+                            <button
+                              type="button"
+                              className="icon-button"
+                              title={s.active ? 'Deactivate showtime' : 'Activate showtime'}
+                              aria-label={`${s.active ? 'Deactivate' : 'Activate'} showtime ${s.showtimeId}`}
+                              onClick={() => { setToggleError(''); setToggleTarget(s); }}
+                              disabled={busy}
+                            >
+                              <Power size={17} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="icon-button"
@@ -437,7 +441,7 @@ export default function Showtimes({
                 <Info size={17} />
                 <span>
                   Tickets are already reserved (highest seat #{highestReservedSeat}).
-                  Movie, date, time, price, and seats per row are locked; total seats must stay at least {highestReservedSeat}.
+                  Movie, date, time, price, and seats per row are locked (use the Price Tag button in the table to adjust ticket price safely); total seats must stay at least {highestReservedSeat}.
                 </span>
               </div>
             )}
@@ -446,6 +450,7 @@ export default function Showtimes({
               Movie <span>*</span>
               <select
                 required
+                disabled={Boolean(editing && editingHasCommittedSeats)}
                 value={form.movieId}
                 onChange={(e) => setForm({ ...form, movieId: e.target.value })}
               >
@@ -464,6 +469,7 @@ export default function Showtimes({
                 <input
                   required
                   type="date"
+                  disabled={Boolean(editing && editingHasCommittedSeats)}
                   value={form.showDate}
                   onChange={(e) => setForm({ ...form, showDate: e.target.value })}
                 />
@@ -473,6 +479,7 @@ export default function Showtimes({
                 <input
                   required
                   type="time"
+                  disabled={Boolean(editing && editingHasCommittedSeats)}
                   value={form.showTime}
                   onChange={(e) => setForm({ ...form, showTime: e.target.value })}
                 />
@@ -488,6 +495,7 @@ export default function Showtimes({
                   max="99999999.99"
                   step="0.01"
                   required
+                  disabled={Boolean(editing && editingHasCommittedSeats)}
                   value={form.price}
                   onChange={(e) => setForm({ ...form, price: e.target.value })}
                 />
@@ -512,6 +520,7 @@ export default function Showtimes({
                 min="1"
                 step="1"
                 required
+                disabled={Boolean(editing && editingHasCommittedSeats)}
                 value={form.seatsPerRow}
                 onChange={(e) => setForm({ ...form, seatsPerRow: e.target.value })}
               />

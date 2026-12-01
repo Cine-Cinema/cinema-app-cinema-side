@@ -1,3 +1,8 @@
+> **මෙම කොටස පරණ implementation එක විස්තර කරයි. වර්තමාන implementation සඳහා මෙහි සඳහන් updated workflow documentation බලන්න:**
+> [docs/README.md](../docs/README.md) · [docs/workflows/README.md](../docs/workflows/README.md) · [frontend/README.md](./README.md)
+
+---
+
 # Cine Cinema — White UI, Responsive Upgrade (Lesson 2.3)
 
 This is an **overlay/update for the React + Vite frontend from the previous lesson**.

@@ -246,6 +246,7 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
   // Reservations normal & error+Retry state
   const resHtml = wrap('/reservations', React.createElement(Reservations, {
     reservations: sampleReservations,
+    archivedReservations: [],
     showtimes: sampleShowtimes,
     onPay: () => {},
     onCancel: () => {},
@@ -253,6 +254,8 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
   assert.match(resHtml, /John Silva/);
   assert.match(resHtml, /Mark paid/);
   assert.match(resHtml, /Cancel/);
+  assert.match(resHtml, /View Booking &amp; Payment History/);
+  assert.match(resHtml, /href="\/history"/);
   assert.doesNotMatch(resHtml, FORBIDDEN_DEV_TEXT);
 
   const resUnavailableHtml = wrap('/reservations', React.createElement(Reservations, {
@@ -264,7 +267,7 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
   assert.match(resUnavailableHtml, /Unable to load reservations/);
   assert.match(resUnavailableHtml, /Retry/);
 
-  // Profile & isolated assistant seam
+  // Profile & live AI assistant modal
   const profileHtml = wrap('/profile', React.createElement(Profile, {
     profile: sampleProfile,
     onSaveProfile: () => {},
@@ -272,15 +275,242 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
   }));
   assert.match(profileHtml, /Cine Cinema/);
   assert.match(profileHtml, /Workspace overview/);
+  assert.doesNotMatch(profileHtml, /Coming soon/);
   assert.doesNotMatch(profileHtml, FORBIDDEN_DEV_TEXT);
 
   const seamHtml = wrap('/', React.createElement(React.Fragment, null,
     React.createElement(AssistantSidebarCard, { onOpen: () => {} }),
-    React.createElement(AssistantSeamModal, { onClose: () => {} })
+    React.createElement(AssistantSeamModal, {
+      onClose: () => {},
+      onSendChat: async () => ({ reply: 'OK', intent: 'general', actionId: null }),
+      onNewChat: () => {},
+      onNavigate: () => {},
+      messages: [
+        { role: 'assistant', text: 'Hello Manager!', actionId: 'OPEN_RESERVATIONS', isGreeting: true },
+      ],
+      setMessages: () => {},
+    })
   ));
-  assert.match(seamHtml, /AI Assistant/);
-  assert.match(seamHtml, /Not connected yet/);
+  assert.match(seamHtml, /AI ASSISTANT/);
+  assert.match(seamHtml, /Cine Cinema AI Assistant/);
+  assert.match(seamHtml, /New Chat/);
+  assert.match(seamHtml, /Open Reservations/);
   assert.doesNotMatch(seamHtml, FORBIDDEN_DEV_TEXT);
+
+  // Defensive check: modal still renders cleanly if messages prop is omitted
+  assert.doesNotThrow(() => wrap('/', React.createElement(AssistantSeamModal, { onClose: () => {} })));
+});
+
+test('History page renders read-only tabs, error/loading/empty states, filters, and CSV specs', async () => {
+  const {
+    default: History,
+    filterAndSortHistoryRecords,
+    buildHistoryCsvSpec,
+  } = await loadComponent('src/pages/History.jsx');
+  const { default: Layout } = await loadComponent('src/components/Layout.jsx');
+
+  const wrap = (route, element) => renderToStaticMarkup(
+    React.createElement(StaticRouter, { location: route }, element)
+  );
+
+  // Sidebar & mobile drawer include History link at /history
+  const layoutHistoryHtml = wrap('/history', React.createElement(
+    Layout,
+    {
+      logout: () => {},
+      query: '',
+      setQuery: () => {},
+      notice: () => {},
+      refresh: () => {},
+      refreshing: false,
+      cinemaName: sampleProfile.name,
+      cinemaEmail: sampleProfile.email,
+    },
+    React.createElement('div', null, 'History slot')
+  ));
+  assert.match(layoutHistoryHtml, /href="\/history"/);
+  assert.match(layoutHistoryHtml, /History/);
+
+  const settledReservations = [
+    ...sampleReservations, // CONFIRMED (should be excluded from Reservation History table)
+    {
+      id: '77777777-2222-4333-8444-555555555555',
+      reservationId: '77777777-2222-4333-8444-555555555555',
+      showtimeId: 6,
+      movieTitle: 'Avengers: Endgame',
+      customerId: 30,
+      customerName: 'Amaya Fernando',
+      seatNumbers: [3, 4],
+      totalAmount: 3000,
+      status: 'PAID',
+      reason: null,
+      createdAt: '2026-11-30T14:20:00',
+    },
+    {
+      id: '88888888-2222-4333-8444-555555555555',
+      reservationId: '88888888-2222-4333-8444-555555555555',
+      showtimeId: 6,
+      movieTitle: 'Avengers: Endgame',
+      customerId: 31,
+      customerName: 'Kasun Perera',
+      seatNumbers: [8],
+      totalAmount: 1500,
+      status: 'CANCELLED',
+      reason: 'Customer requested',
+      createdAt: '2026-11-29T10:00:00',
+      cancelledAt: '2026-11-29T11:00:00',
+    },
+  ];
+
+  const sampleArchive = [
+    {
+      reservationId: '99999999-2222-4333-8444-555555555555',
+      showtimeId: 2,
+      movieId: 1,
+      movieTitle: 'Dune: Part Two',
+      showDate: '2026-11-20',
+      showTime: '18:30:00',
+      customerId: 40,
+      customerName: 'Nimali Silva',
+      seatNumbers: '10,11',
+      totalAmount: 3600,
+      status: 'PAID',
+      reason: null,
+      originalCreatedAt: '2026-11-19T09:00:00',
+      cancelledAt: null,
+      archivedAt: '2026-11-25T20:00:00',
+    },
+  ];
+
+  // Tab 1: Reservation History excludes unpaid CONFIRMED John Silva and renders no mutation controls
+  const currentHistoryHtml = wrap('/history', React.createElement(History, {
+    reservations: settledReservations,
+    archivedReservations: sampleArchive,
+    showtimes: sampleShowtimes,
+    initialTab: 'current',
+    onRefresh: () => {},
+  }));
+  assert.match(currentHistoryHtml, /Booking &amp; Payment History/);
+  assert.match(currentHistoryHtml, /Read-only view/);
+  assert.match(currentHistoryHtml, /Amaya Fernando/);
+  assert.match(currentHistoryHtml, /Kasun Perera/);
+  assert.doesNotMatch(currentHistoryHtml, /John Silva/);
+  assert.doesNotMatch(currentHistoryHtml, /Mark paid/);
+  assert.doesNotMatch(currentHistoryHtml, /Cancel booking/);
+  assert.doesNotMatch(currentHistoryHtml, /Go to active Reservations.*Mark paid/);
+
+  // Tab 2: Populated archive renders CSV-parsed seats and archived record details
+  const populatedArchiveHtml = wrap('/history', React.createElement(History, {
+    reservations: settledReservations,
+    archivedReservations: sampleArchive,
+    showtimes: sampleShowtimes,
+    initialTab: 'archived',
+  }));
+  assert.match(populatedArchiveHtml, /Dune: Part Two/);
+  assert.match(populatedArchiveHtml, /Nimali Silva/);
+  assert.match(populatedArchiveHtml, /10, 11/);
+
+  // Tab 2: Empty archive explains archival workflow cleanly
+  const emptyArchiveHtml = wrap('/history', React.createElement(History, {
+    reservations: settledReservations,
+    archivedReservations: [],
+    showtimes: sampleShowtimes,
+    initialTab: 'archived',
+  }));
+  assert.match(emptyArchiveHtml, /No archived reservations yet\./);
+
+  // Tab 2: Failed archive API MUST show retry error panel, NEVER "No archived reservations yet"
+  const errorArchiveHtml = wrap('/history', React.createElement(History, {
+    reservations: settledReservations,
+    archivedReservations: [],
+    archiveError: 'Unable to reach the server.',
+    showtimes: sampleShowtimes,
+    initialTab: 'archived',
+    onRetryArchive: () => {},
+  }));
+  assert.match(errorArchiveHtml, /Unable to load archived history\./);
+  assert.match(errorArchiveHtml, /Retry/);
+  assert.doesNotMatch(errorArchiveHtml, /No archived reservations yet/);
+
+  // Tab 2: Loading archive renders Spinner rather than empty notice
+  const loadingArchiveHtml = wrap('/history', React.createElement(History, {
+    reservations: [],
+    archivedReservations: [],
+    archiveLoading: true,
+    hasLoadedArchive: false,
+    initialTab: 'archived',
+  }));
+  assert.match(loadingArchiveHtml, /Loading archived history/);
+  assert.doesNotMatch(loadingArchiveHtml, /No archived reservations yet/);
+
+  // Pure filtering, sorting, and CSV spec validation
+  const sortableArchive = [
+    ...sampleArchive,
+    {
+      source: 'ARCHIVED',
+      reservationId: 'aaaaaaaa-2222-4333-8444-555555555555',
+      showtimeId: 3,
+      movieId: 2,
+      movieTitle: 'Interstellar',
+      showDate: '2026-11-21',
+      showTime: '15:00:00',
+      customerId: 41,
+      customerName: 'Rohan Dias',
+      seatNumbers: [1],
+      seatNumbersRaw: '1',
+      totalAmount: 1200,
+      status: 'CANCELLED',
+      reason: 'Cancelled',
+      originalCreatedAt: '2026-11-20T08:00:00',
+      cancelledAt: '2026-11-20T09:00:00',
+      archivedAt: '2026-11-28T22:00:00',
+    },
+  ];
+  const normalizedSample = [
+    { ...sampleArchive[0], source: 'ARCHIVED', seatNumbers: [10, 11], seatNumbersRaw: '10,11' },
+    sortableArchive[1],
+  ];
+  assert.equal(
+    filterAndSortHistoryRecords(normalizedSample, { tab: 'archived', statusFilter: 'CANCELLED' }).length,
+    1
+  );
+  assert.equal(
+    filterAndSortHistoryRecords(normalizedSample, { tab: 'archived', search: 'dune' })[0].movieTitle,
+    'Dune: Part Two'
+  );
+  assert.equal(
+    filterAndSortHistoryRecords(normalizedSample, {
+      tab: 'archived',
+      search: 'Nimali',
+      globalQuery: 'Dune',
+    }).length,
+    1
+  );
+  assert.equal(
+    filterAndSortHistoryRecords(normalizedSample, {
+      tab: 'archived',
+      dateField: 'archivedAt',
+      dateValue: '2026-11-28',
+    }).length,
+    1
+  );
+  assert.equal(
+    filterAndSortHistoryRecords(normalizedSample, { tab: 'archived', sort: 'amount_asc' })[0].customerName,
+    'Rohan Dias'
+  );
+  assert.equal(
+    filterAndSortHistoryRecords(normalizedSample, { tab: 'archived', sort: 'newest' })[0].archivedAt,
+    '2026-11-28T22:00:00'
+  );
+
+  const archCsv = buildHistoryCsvSpec('archived', normalizedSample.slice(0, 1), '2026-12-01');
+  assert.equal(archCsv.filename, 'cine-cinema-archived-history-2026-12-01.csv');
+  assert.equal(archCsv.rows.length, 1);
+  assert.ok(archCsv.columns.includes('archivedAt'));
+
+  const curCsv = buildHistoryCsvSpec('current', [], '2026-12-01');
+  assert.equal(curCsv.filename, 'cine-cinema-reservation-history-2026-12-01.csv');
+  assert.ok(curCsv.columns.includes('createdAt'));
 });
 
 test('Register and Login submission workflows manage loading, validation, 409, and navigation', async () => {
@@ -384,11 +614,13 @@ test('App Workspace enforces route protection and authenticated redirects away f
   // Route policy checks
   assert.equal(resolveRouteRedirect(false, '/'), '/login');
   assert.equal(resolveRouteRedirect(false, '/movies'), '/login');
+  assert.equal(resolveRouteRedirect(false, '/history'), '/login');
   assert.equal(resolveRouteRedirect(false, '/login'), null);
   assert.equal(resolveRouteRedirect(false, '/register'), null);
   assert.equal(resolveRouteRedirect(true, '/login'), '/');
   assert.equal(resolveRouteRedirect(true, '/register'), '/');
   assert.equal(resolveRouteRedirect(true, '/movies'), null);
+  assert.equal(resolveRouteRedirect(true, '/history'), null);
 
   const originalStorage = globalThis.sessionStorage;
   const store = new Map();
@@ -403,9 +635,10 @@ test('App Workspace enforces route protection and authenticated redirects away f
       React.createElement(StaticRouter, { location: route }, React.createElement(Workspace))
     );
 
-    // Unauthenticated user on '/' must NOT see workspace layout; '/login' & '/register' render auth forms
+    // Unauthenticated user on '/' or '/history' must NOT see workspace layout; '/login' & '/register' render auth forms
     store.clear();
     assert.equal(renderWorkspace('/'), '');
+    assert.equal(renderWorkspace('/history'), '');
     assert.match(renderWorkspace('/login'), /Sign in to your/);
     assert.match(renderWorkspace('/register'), /Create your/);
 

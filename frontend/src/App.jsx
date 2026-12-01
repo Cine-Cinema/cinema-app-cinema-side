@@ -17,12 +17,14 @@ import Movies from './pages/Movies';
 import Showtimes from './pages/Showtimes';
 import Seats from './pages/Seats';
 import Reservations from './pages/Reservations';
+import History from './pages/History';
 import Profile from './pages/Profile';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import {
   API_PATHS, ApiError, getList, request, normalizeShowtime,
-  normalizeReservation, moviePayload, showtimePayload, pricePayload, profilePayload,
+  normalizeReservation, normalizeArchivedReservation, moviePayload,
+  showtimePayload, pricePayload, profilePayload,
   validatePosterFile, mergeSeatAvailability,
 } from './lib/api';
 
@@ -59,6 +61,10 @@ export function Workspace() {
   const [reservations, setReservations] = useState([]);
   const [archivedReservations, setArchivedReservations] = useState([]);
   const [reservationsFailed, setReservationsFailed] = useState(false);
+  const [reservationsError, setReservationsError] = useState('');
+  const [archiveError, setArchiveError] = useState('');
+  const [archiveLoading, setArchiveLoading] = useState(Boolean(token));
+  const [hasLoadedArchive, setHasLoadedArchive] = useState(!token);
   const [cinemaProfile, setCinemaProfile] = useState(null);
   const [posterVersion, setPosterVersion] = useState(0);
 
@@ -94,6 +100,10 @@ export function Workspace() {
     setReservations([]);
     setArchivedReservations([]);
     setReservationsFailed(false);
+    setReservationsError('');
+    setArchiveError('');
+    setArchiveLoading(false);
+    setHasLoadedArchive(true);
     setCinemaProfile(null);
     setApiErrors([]);
     setHasLoaded(true);
@@ -157,6 +167,9 @@ const sendChatMessage = useCallback(
   const reload = useCallback(async (authToken = token) => {
     if (!authToken) return;
     setRefreshing(true);
+    setArchiveLoading(true);
+    setArchiveError('');
+    setReservationsError('');
     setApiErrors([]);
 
     try {
@@ -226,14 +239,17 @@ const sendChatMessage = useCallback(
             getList(reservationsResult.value, 'Reservations').map(normalizeReservation)
           );
           setReservationsFailed(false);
+          setReservationsError('');
         } catch (error) {
           setReservations([]);
           setReservationsFailed(true);
+          setReservationsError(error.message);
           errors.push(`Reservations: ${error.message}`);
         }
       } else {
         setReservations([]);
         setReservationsFailed(true);
+        setReservationsError(reservationsResult.reason.message);
         errors.push(`Reservations: ${reservationsResult.reason.message}`);
       }
 
@@ -251,12 +267,20 @@ const sendChatMessage = useCallback(
 
       if (archiveResult.status === 'fulfilled') {
         try {
-          setArchivedReservations(getList(archiveResult.value, 'Archived reservations'));
-        } catch {
+          setArchivedReservations(
+            getList(archiveResult.value, 'Archived reservations').map(normalizeArchivedReservation)
+          );
+          setArchiveError('');
+        } catch (error) {
           setArchivedReservations([]);
+          setArchiveError(error.message);
+          errors.push(`Archived history: ${error.message}`);
         }
       } else {
+        const archiveMessage = archiveResult.reason?.message || 'Unable to load archived history.';
         setArchivedReservations([]);
+        setArchiveError(archiveMessage);
+        errors.push(`Archived history: ${archiveMessage}`);
       }
 
       setApiErrors(errors);
@@ -269,6 +293,8 @@ const sendChatMessage = useCallback(
       }
     } finally {
       setRefreshing(false);
+      setArchiveLoading(false);
+      setHasLoadedArchive(true);
       setHasLoaded(true);
     }
   }, [token, disconnect, navigate]);
@@ -284,10 +310,40 @@ const sendChatMessage = useCallback(
     setReservations([]);
     setArchivedReservations([]);
     setReservationsFailed(false);
+    setReservationsError('');
+    setArchiveError('');
+    setArchiveLoading(true);
+    setHasLoadedArchive(false);
     setCinemaProfile(null);
     setApiErrors([]);
     setHasLoaded(false);
     setToken(newToken);
+  }
+
+  /**
+   * Dedicated retry action for archived reservations on /history without masking errors as empty.
+   */
+  async function reloadArchive() {
+    if (!token || archiveLoading) return;
+    setArchiveLoading(true);
+    setArchiveError('');
+    try {
+      const payload = await guard(() =>
+        request(API_PATHS.archivedReservations, { token })
+      );
+      setArchivedReservations(
+        getList(payload, 'Archived reservations').map(normalizeArchivedReservation)
+      );
+      setApiErrors((prev) => prev.filter((item) => !item.startsWith('Archived history:')));
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        setArchivedReservations([]);
+        setArchiveError(error.message || 'Unable to load archived history.');
+      }
+    } finally {
+      setArchiveLoading(false);
+      setHasLoadedArchive(true);
+    }
   }
 
   /**
@@ -607,6 +663,8 @@ const sendChatMessage = useCallback(
                         <Reservations
                           reservations={reservations}
                           archivedReservations={archivedReservations}
+                          archiveError={archiveError}
+                          archiveLoading={archiveLoading}
                           showtimes={showtimes}
                           query={query}
                           onPay={payReservation}
@@ -614,6 +672,24 @@ const sendChatMessage = useCallback(
                           hasLoadError={reservationsFailed}
                           onRetry={() => reload()}
                           payingReservationId={payingReservationId}
+                        />
+                      }
+                    />
+                    <Route
+                      path="/history"
+                      element={
+                        <History
+                          reservations={reservations}
+                          archivedReservations={archivedReservations}
+                          showtimes={showtimes}
+                          query={query}
+                          reservationsError={reservationsError}
+                          archiveError={archiveError}
+                          archiveLoading={archiveLoading}
+                          hasLoadedArchive={hasLoadedArchive}
+                          refreshing={refreshing}
+                          onRefresh={() => reload()}
+                          onRetryArchive={reloadArchive}
                         />
                       }
                     />

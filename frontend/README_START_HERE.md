@@ -1,3 +1,9 @@
+> **මෙම කොටස පරණ implementation එක විස්තර කරයි. වර්තමාන implementation සඳහා මෙහි සඳහන් updated workflow documentation බලන්න:**
+> [docs/README.md](../docs/README.md) · [docs/workflows/README.md](../docs/workflows/README.md) · [frontend/README.md](./README.md)
+> *(සටහන: පැරණි `Preview mode`, `src/data/demo.js`, සහ unwired API disclaimers ඉවත් කර දැන් `/register`, `/movies` archive/purge, `/showtimes` lifecycle/price, `/reservations` CRUD/cancel/archive, සහ LIVE AI Chatbot සම්පූර්ණයෙන් ක්‍රියාත්මක කර ඇත.)*
+
+---
+
 # Cine Cinema — White Manager Frontend Starter
 
 A responsive **React/Vite light-theme manager workspace** for the Cinema Side. It is designed to be dropped into your existing Vite frontend and incrementally connected to your already-working Spring Boot backend (port 8082).

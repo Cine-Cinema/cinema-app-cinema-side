@@ -203,8 +203,8 @@ export default function Profile({
           </div>
           <div className="connection-row">
             <span className="connection-icon peach"><Sparkles size={20} /></span>
-            <span><strong>AI assistant</strong><small>Smart insights assistant planned for a future update</small></span>
-            <span className="status-tag neutral">Coming soon</span>
+            <span><strong>AI assistant</strong><small>Read-only cinema assistant available via sidebar &amp; quick button</small></span>
+            <span className="status-tag">Active</span>
           </div>
         </div>
       </div>

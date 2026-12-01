@@ -15,6 +15,7 @@ import {
   mergeSeatAvailability,
   moviePayload,
   niceDate,
+  normalizeArchivedReservation,
   normalizeReservation,
   normalizeShowtime,
   pricePayload,
@@ -22,7 +23,10 @@ import {
   register,
   registerPayload,
   request,
+  safeCsvCell,
   showtimePayload,
+  toColomboIsoDate,
+  toColomboTimestampMs,
 } from './api.js';
 
 test('API_PATHS exposes verified Cinema REST endpoints', () => {
@@ -302,4 +306,56 @@ test('pricePayload and deriveLifecycleStatus validate pricing and midnight-cross
   assert.equal(deriveLifecycleStatus(lateShow, Date.parse('2026-12-01T22:59:00+05:30')), 'UPCOMING');
   assert.equal(deriveLifecycleStatus(lateShow, Date.parse('2026-12-02T00:30:00+05:30')), 'IN_PROGRESS');
   assert.equal(deriveLifecycleStatus(lateShow, Date.parse('2026-12-02T02:00:00+05:30')), 'COMPLETED');
+});
+
+test('normalizeArchivedReservation parses CSV seats and dates safely without assuming arrays', () => {
+  const archived = normalizeArchivedReservation({
+    reservationId: '22222222-3333-4444-8555-666666666666',
+    showtimeId: 9,
+    movieId: 4,
+    movieTitle: 'Interstellar',
+    showDate: '2026-11-28',
+    showTime: '14:00:00',
+    customerId: 204,
+    customerName: 'Nimali Silva',
+    seatNumbers: '10, 11',
+    totalAmount: 3000,
+    status: 'paid',
+    reason: null,
+    originalCreatedAt: '2026-11-27T09:10:00',
+    cancelledAt: null,
+    archivedAt: '2026-12-01T10:00:00',
+  });
+
+  assert.equal(archived.status, 'PAID');
+  assert.deepEqual(archived.seatNumbers, [10, 11]);
+  assert.equal(archived.seatNumbersRaw, '10, 11');
+  assert.equal(archived.movieTitle, 'Interstellar');
+  assert.equal(archived.archivedAt, '2026-12-01T10:00:00');
+
+  const emptySeatArchive = normalizeArchivedReservation({
+    reservationId: '33333333-3333-4444-8555-666666666666',
+    seatNumbers: '',
+    status: 'REJECTED',
+    archivedAt: null,
+  });
+  assert.deepEqual(emptySeatArchive.seatNumbers, []);
+  assert.equal(emptySeatArchive.status, 'REJECTED');
+  assert.throws(() => normalizeArchivedReservation(null), /valid object/);
+});
+
+test('toColomboIsoDate, toColomboTimestampMs, and safeCsvCell handle edge cases safely', () => {
+  assert.equal(toColomboIsoDate('2026-12-01T00:30:00'), '2026-12-01');
+  assert.equal(toColomboIsoDate('2026-11-28'), '2026-11-28');
+  assert.equal(toColomboIsoDate(null), '');
+  assert.equal(toColomboIsoDate('bad-date'), '');
+
+  const t1 = toColomboTimestampMs('2026-12-01T10:00:00');
+  const t2 = toColomboTimestampMs('2026-12-01T11:00:00');
+  assert.ok(t1 != null && t2 != null && t2 > t1);
+  assert.equal(toColomboTimestampMs(undefined), null);
+
+  assert.equal(safeCsvCell('=1+1'), '"\'=1+1"');
+  assert.equal(safeCsvCell('+cmd'), '"\'+cmd"');
+  assert.equal(safeCsvCell('John "Ace" Silva'), '"John ""Ace"" Silva"');
 });

@@ -563,3 +563,156 @@
   }
 
 }
+
+/* ==========================================
+   BOOKING & PAYMENT HISTORY (/history)
+   ========================================== */
+
+.history-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.history-header-actions .readonly-pill {
+  margin-left: 0;
+}
+
+.history-kpi-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #9397af;
+}
+
+.history-info-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-info-body code {
+  background: #e6e1ff;
+  color: #5342c6;
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+.history-toolbar {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.history-filter-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.history-search-box {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 250px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 13px;
+  background: #fff;
+  border: 1px solid #e4e2f2;
+  border-radius: 10px;
+  color: #9599b2;
+}
+
+.history-search-box:focus-within {
+  border-color: #8b79ee;
+}
+
+.history-search-box input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  color: #353954;
+}
+
+.history-controls-group {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  max-width: 100%;
+}
+
+.history-compact-control {
+  min-width: 145px;
+  flex: 1 1 155px;
+}
+
+.history-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.history-uuid-cell {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #555978;
+}
+
+.history-seats-cell {
+  white-space: normal;
+  min-width: 90px;
+  max-width: 190px;
+}
+
+.history-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (max-width: 700px) {
+  .history-header-actions {
+    width: 100%;
+  }
+
+  .history-header-actions .outline-button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .history-search-box {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+
+  .history-search-box input {
+    font-size: 16px;
+  }
+
+  .history-controls-group {
+    width: 100%;
+  }
+
+  .history-compact-control {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .history-toolbar-actions {
+    justify-content: stretch;
+  }
+
+  .history-toolbar-actions > button {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}
