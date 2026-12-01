@@ -549,6 +549,67 @@ export function mergeSeatAvailability(showtime, seats) {
 }
 
 /**
+ * Escapes CSV cell values and prefixes leading spreadsheet formula triggers (=, +, -, @)
+ * so customer-supplied strings cannot execute formulas when opened in Excel or LibreOffice.
+ */
+export function safeCsvCell(value) {
+  const text = String(value ?? '');
+  const escaped = /^[\s]*[=+@-]/.test(text) ? `'${text}` : text;
+  return `"${escaped.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Generates and triggers download of a UTF-8 BOM CSV file from explicit column keys and row values.
+ */
+export function downloadCsv({ columns, rows, filename }) {
+  const csv = [
+    columns.join(','),
+    ...rows.map((row) => columns.map((column) => safeCsvCell(row[column])).join(',')),
+  ].join('\r\n');
+
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 500);
+}
+
+/**
+ * Extracts an Asia/Colombo YYYY-MM-DD day string from ISO dates or backend timestamps.
+ * Returns empty string when missing or unparseable so date filters never invent values.
+ */
+export function toColomboIsoDate(value) {
+  if (!value) return '';
+  const raw = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const hasZone = /([zZ]|[+-]\d\d:\d\d)$/.test(raw);
+  const date = new Date(hasZone ? raw : `${raw}+05:30`);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: CINEMA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+/**
+ * Converts a backend LocalDateTime or ISO date+time string into epoch milliseconds in Asia/Colombo.
+ * Returns null when missing or invalid so sorting handles missing timestamps safely.
+ */
+export function toColomboTimestampMs(value) {
+  if (!value) return null;
+  const raw = String(value).trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw;
+  const hasZone = /([zZ]|[+-]\d\d:\d\d)$/.test(normalized);
+  const ms = Date.parse(hasZone ? normalized : `${normalized}+05:30`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
  * Normalizes ManagerReservationResponse records from GET /api/reservations.
  */
 export function normalizeReservation(r) {
@@ -572,5 +633,57 @@ export function normalizeReservation(r) {
     status: String(r.status ?? 'UNKNOWN').toUpperCase(),
     reason: r.reason ?? null,
     cancelledAt: r.cancelledAt ?? null,
+  };
+}
+
+/**
+ * Normalizes ReservationArchive records returned by GET /api/reservations/archive.
+ * Specifically handles comma-separated seatNumbers strings from reservation_archive
+ * alongside showDate, showTime, originalCreatedAt, cancelledAt, and archivedAt.
+ */
+export function normalizeArchivedReservation(record) {
+  if (!record || typeof record !== 'object') {
+    throw new ApiError('Archived reservation record is not a valid object.');
+  }
+
+  const rawSeats = record.seatNumbers;
+  let seatList = [];
+  let seatsKnown = false;
+
+  if (Array.isArray(rawSeats)) {
+    seatsKnown = true;
+    seatList = rawSeats
+      .map((s) => (typeof s === 'object' ? s.seatNumber : s))
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+  } else if (typeof rawSeats === 'string') {
+    seatsKnown = true;
+    const trimmed = rawSeats.trim();
+    seatList = trimmed
+      ? trimmed
+          .split(',')
+          .map((part) => Number(part.trim()))
+          .filter((n) => Number.isInteger(n) && n > 0)
+      : [];
+  }
+
+  return {
+    ...record,
+    reservationId: record.reservationId ?? record.id ?? null,
+    showtimeId: record.showtimeId ?? null,
+    movieId: record.movieId ?? null,
+    movieTitle: record.movieTitle || null,
+    showDate: record.showDate ?? null,
+    showTime: record.showTime ?? null,
+    customerId: record.customerId ?? null,
+    customerName: record.customerName || null,
+    seatNumbersRaw: typeof rawSeats === 'string' ? rawSeats : seatList.join(','),
+    seatNumbers: seatsKnown ? seatList : null,
+    totalAmount: record.totalAmount ?? record.total_amount ?? null,
+    status: String(record.status ?? 'UNKNOWN').toUpperCase(),
+    reason: record.reason ?? null,
+    originalCreatedAt: record.originalCreatedAt ?? null,
+    cancelledAt: record.cancelledAt ?? null,
+    archivedAt: record.archivedAt ?? null,
   };
 }

@@ -63,7 +63,7 @@ export function AssistantSeamModal({
   onNavigate,
 
   // Chat state from Layout.
-  messages,
+  messages = [],
   setMessages,
 
   // Reset conversation.

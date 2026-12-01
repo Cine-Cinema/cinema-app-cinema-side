@@ -4,11 +4,12 @@
  * Spring Boot owns booking & payment truth; the browser always reloads committed records.
  */
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import {
-  Ticket, AlertCircle, Download, Search, Wallet, ShieldCheck, RefreshCw, Ban, Archive
+  Ticket, AlertCircle, Download, Search, Wallet, ShieldCheck, RefreshCw, Ban, Archive, ArrowRight
 } from 'lucide-react';
 import { EmptyState, ReservationRow, Modal, Badge } from '../components/UI';
-import { money, niceDate, niceDateTime, shortTime, todayInColombo } from '../lib/api';
+import { downloadCsv, money, niceDate, niceDateTime, shortTime, todayInColombo } from '../lib/api';
 
 const TABS = [
   ['ALL', 'All bookings'],
@@ -17,15 +18,6 @@ const TABS = [
   ['CANCELLED', 'Cancelled'],
   ['REJECTED', 'Rejected'],
 ];
-
-/**
- * Mitigates CSV/spreadsheet formula injection when exporting customer-supplied fields.
- */
-function safeCsvCell(value) {
-  const text = String(value ?? '');
-  const escaped = /^[\s]*[=+@-]/.test(text) ? `'${text}` : text;
-  return `"${escaped.replace(/"/g, '""')}"`;
-}
 
 function exportCsv(rows) {
   const columns = [
@@ -38,29 +30,24 @@ function exportCsv(rows) {
     'status',
     'reason',
     'createdAt',
+    'cancelledAt',
   ];
-  const csv = [
-    columns.join(','),
-    ...rows.map((r) => columns.map((column) => safeCsvCell(
-      column === 'seatNumbers'
-        ? (Array.isArray(r.seatNumbers) ? r.seatNumbers.join(' ') : '')
-        : r[column]
-    )).join(',')),
-  ].join('\r\n');
-
-  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `cine-cinema-reservations-${todayInColombo()}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 500);
+  const formattedRows = rows.map((r) => ({
+    ...r,
+    seatNumbers: Array.isArray(r.seatNumbers) ? r.seatNumbers.join(' ') : '',
+  }));
+  downloadCsv({
+    columns,
+    rows: formattedRows,
+    filename: `cine-cinema-reservations-${todayInColombo()}.csv`,
+  });
 }
 
 export default function Reservations({
   reservations = [],
   archivedReservations = [],
+  archiveError = '',
+  archiveLoading = false,
   showtimes = [],
   query = '',
   onPay,
@@ -76,7 +63,6 @@ export default function Reservations({
   const [confirm, setConfirm] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
-  const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -302,17 +288,16 @@ export default function Reservations({
             Confirm bookings here and mark them as paid only after receiving the customer&apos;s payment.
             Only unpaid CONFIRMED reservations can be cancelled to release seats.
           </span>
-          {archivedReservations.length > 0 && (
-            <div className="archive-history-bar">
-              <button
-                type="button"
-                className="outline-button"
-                onClick={() => setShowArchiveModal(true)}
-              >
-                <Archive size={15} /> View archived payment history ({archivedReservations.length})
-              </button>
-            </div>
-          )}
+          <div className="archive-history-bar">
+            <Link to="/history" className="outline-button">
+              <Archive size={15} />
+              View Booking &amp; Payment History
+              {!archiveError && !archiveLoading && archivedReservations.length > 0
+                ? ` (${archivedReservations.length} archived)`
+                : ''}
+              <ArrowRight size={15} />
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -459,46 +444,6 @@ export default function Reservations({
               </button>
             </div>
           </form>
-        </Modal>
-      )}
-
-      {showArchiveModal && (
-        <Modal
-          title="Archived payment & booking history"
-          subtitle="Preserved from permanently deleted/purged showtimes"
-          onClose={() => setShowArchiveModal(false)}
-        >
-          <div className="reservation-modal-body">
-            <div className="table-scroll">
-              <table className="simple-table compact">
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Movie</th>
-                    <th>Seats</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {archivedReservations.map((item) => (
-                    <tr key={item.reservationId}>
-                      <td>{item.customerName || 'Guest'}</td>
-                      <td>{item.movieTitle}</td>
-                      <td>{item.seatNumbers || '—'}</td>
-                      <td className="td-price">{money(item.totalAmount)}</td>
-                      <td><Badge status={item.status}>{item.status}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="modal-actions">
-              <button type="button" className="outline-button" onClick={() => setShowArchiveModal(false)}>
-                Close
-              </button>
-            </div>
-          </div>
         </Modal>
       )}
     </>

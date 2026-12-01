@@ -1,3 +1,9 @@
+> **මෙම කොටස පරණ implementation එක විස්තර කරයි. වර්තමාන implementation සඳහා මෙහි සඳහන් updated workflow documentation බලන්න:**
+> [docs/README.md](../docs/README.md) · [docs/workflows/13_RESERVATION_PAYMENT_SI.md](../docs/workflows/13_RESERVATION_PAYMENT_SI.md) · [docs/workflows/14_RESERVATION_CANCELLATION_SI.md](../docs/workflows/14_RESERVATION_CANCELLATION_SI.md) · [frontend/README.md](./README.md)
+> *(සටහන: `GET /api/reservations`, `PUT /api/reservations/{id}/paid`, `POST /cancel`, `GET /archive` දැන් ක්‍රියාත්මක වන අතර `.env.local` override නොමැතිවම default active වේ; Preview mode ඉවත් කර ඇත.)*
+
+---
+
 # 🎬 Cine Cinema — Lesson 2.6: Reservation Management UI
 
 ## What's new

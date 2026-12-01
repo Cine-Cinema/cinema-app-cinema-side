@@ -5,9 +5,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import {
-  LayoutDashboard, Film, CalendarDays, Armchair, Ticket, Building2,
+  LayoutDashboard, Film, CalendarDays, Armchair, Ticket, History as HistoryIcon, Building2,
   Menu, Search, Bell, ChevronDown, LogOut, Clapperboard, CircleHelp,
-  X, RefreshCw,Bot
+  X, RefreshCw, Bot
 } from 'lucide-react';
 import { AssistantSeamModal, AssistantSidebarCard } from './N8nAssistantSeam';
 
@@ -17,6 +17,7 @@ const navItems = [
   { path: '/showtimes', name: 'Showtimes', mobileName: 'Shows', icon: CalendarDays, searchPlaceholder: 'Search showtimes…' },
   { path: '/seats', name: 'Seat overview', mobileName: 'Seats', icon: Armchair, searchPlaceholder: 'Filter screenings…' },
   { path: '/reservations', name: 'Reservations', mobileName: 'Bookings', icon: Ticket, searchPlaceholder: 'Search customer, ID, movie…' },
+  { path: '/history', name: 'History', mobileName: 'History', icon: HistoryIcon, searchPlaceholder: 'Search history, ID, customer, movie…' },
   { path: '/profile', name: 'Cinema profile', mobileName: 'Profile', icon: Building2, searchPlaceholder: 'Search this page…' },
 ];
 const pageByPath = Object.fromEntries(navItems.map((item) => [item.path, item]));
@@ -305,7 +306,7 @@ const [assistantMessages, setAssistantMessages] = useState(
         </footer>
       </div>
 
-      {/* Quick thumb-reach navigation for phones; Seats and Profile remain in the drawer. */}
+      {/* Quick thumb-reach navigation for phones; Seats, History, and Profile remain in the drawer. */}
       <nav className="mobile-bottom-nav" aria-label="Quick mobile navigation">
         {navItems
           .filter((item) => ['/', '/movies', '/showtimes', '/reservations'].includes(item.path))

@@ -341,8 +341,12 @@ export default function Movies({
         </div>
       ) : (
         <EmptyState
-          title="No matching movies"
-          message="Try another search or add a new movie."
+          title={archiveFilter === 'ARCHIVED' && !query.trim()
+            ? 'No archived movies'
+            : 'No matching movies'}
+          message={archiveFilter === 'ARCHIVED' && !query.trim()
+            ? 'Movies you archive move here and can be restored or purged once all showtimes complete.'
+            : 'Try another search or add a new movie.'}
           icon={Film}
         />
       )}

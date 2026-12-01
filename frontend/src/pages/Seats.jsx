@@ -275,6 +275,22 @@ export default function Seats({
                       {validCapacity ? `${s.seatsPerRow} seats per row (${totalRows} rows)` : 'Invalid layout'}
                     </strong>
                   </div>
+                  <div>
+                    <span>Booking readiness</span>
+                    <strong>
+                      {s.bookable
+                        ? 'Bookable (Open to customers)'
+                        : !s.active
+                          ? 'Manually inactive'
+                          : s.movieArchived
+                            ? 'Movie archived (booking closed)'
+                            : s.lifecycleStatus === 'IN_PROGRESS'
+                              ? 'In progress (booking closed)'
+                              : s.lifecycleStatus === 'COMPLETED'
+                                ? 'Completed (booking closed)'
+                                : 'Booking closed'}
+                    </strong>
+                  </div>
                 </div>
 
                 <div className="seat-stats">
