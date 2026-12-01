@@ -169,6 +169,8 @@ public class CatalogSnapshotService {
 
         snapshot.put("title", movie.getTitle());
 
+        snapshot.put("durationMinutes", movie.getDurationMinutes());
+
         snapshot.put("description", movie.getDescription());
 
         snapshot.put("posterUrl", posterUrl);

@@ -63,4 +63,7 @@ message ShowtimeSnapshot {
   int32 available_seats = 13;
 
   bool active = 14;
+
+  // Movie duration in minutes.
+  int32 duration_minutes = 15;
 }
