@@ -27,6 +27,7 @@ public class ChatbotGatewayService {
     private final String webhookSecret;
     private final ChatbotContextService chatbotContextService;
 
+    private static final int MAX_REPLY_LENGTH = 4000;
     /**
      * React frontend එකට යැවීමට අවසර ඇති navigation actions.
      *
@@ -109,9 +110,22 @@ public class ChatbotGatewayService {
                     .body(Map.class);
 
             // Reject missing or invalid chatbot responses.
+            // 1. Validate response body and reply type.
             if (response == null ||
-                    !(response.get("reply") instanceof String reply) ||
-                    reply.isBlank()) {
+                    !(response.get("reply") instanceof String reply)) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Chatbot returned an invalid response"
+                );
+            }
+
+// 2. Remove unnecessary whitespace.
+            String cleanReply = reply.trim();
+
+// 3. Reject empty or excessively long replies.
+            if (cleanReply.isEmpty() ||
+                    cleanReply.length() > MAX_REPLY_LENGTH) {
 
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
@@ -140,7 +154,7 @@ public class ChatbotGatewayService {
 
             // Return a clean response to the frontend.
             return new ChatbotController.ChatReply(
-                    reply,
+                    cleanReply,
                     intent,
                     actionId
             );

@@ -16,10 +16,16 @@ import java.util.List;
 public class ChatbotController {
 
     private final ChatbotGatewayService chatbotService;
+    private final ChatbotRateLimiter rateLimiter;
 
     // Spring injects the service through the constructor.
-    public ChatbotController(ChatbotGatewayService chatbotService) {
+    public ChatbotController(
+            ChatbotGatewayService chatbotService,
+            ChatbotRateLimiter rateLimiter
+    ) {
+
         this.chatbotService = chatbotService;
+        this.rateLimiter = rateLimiter;
     }
 
     /**
@@ -59,6 +65,16 @@ public class ChatbotController {
         // කලින් conversation messages validate කරනවා.
         List<ChatTurn> history =
                 validateHistory(request.history());
+
+        // Authenticated cinema account එක සඳහා
+// request limit එක පරීක්ෂා කරනවා.
+        if (!rateLimiter.tryAcquire(cinemaId)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "AI request limit reached. Please try again shortly."
+            );
+        }
 
 // Current message සහ validated history
 // gateway service එකට යවනවා.
