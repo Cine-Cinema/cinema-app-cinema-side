@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.util.Set;
+import java.util.List;
 /**
  * Cinema Spring Boot සිට localhost-only n8n webhook වෙත ආරක්ෂිත HTTP POST ඉල්ලීම්
  * යවන Service පන්තියයි ({@code X-Cine-Chat-Key} secret header භාවිතයෙන්).
@@ -65,9 +66,24 @@ public class ChatbotGatewayService {
                 .build();
     }
 
+    /**
+     * History නැති message-only calls සඳහා.
+     */
     public ChatbotController.ChatReply ask(
             String message,
             Long cinemaId
+    ) {
+        return ask(
+                message,
+                cinemaId,
+                List.of()
+        );
+    }
+
+    public ChatbotController.ChatReply ask(
+            String message,
+            Long cinemaId,
+            List<ChatbotController.ChatTurn> history
     ) {
 
         try {
@@ -78,8 +94,16 @@ public class ChatbotGatewayService {
                     .header("X-Cine-Chat-Key", webhookSecret)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of(
+                            // Manager දැන් අසන ප්‍රශ්නය.
                             "message", message,
-                            "context", chatbotContextService.buildManagerContext(cinemaId)
+
+                            // කලින් conversation messages.
+                            "history", history,
+
+                            // PostgreSQL වෙතින් ලබාගන්නා
+                            // latest verified information.
+                            "context",
+                            chatbotContextService.buildManagerContext(cinemaId)
                     ))
                     .retrieve()
                     .body(Map.class);
