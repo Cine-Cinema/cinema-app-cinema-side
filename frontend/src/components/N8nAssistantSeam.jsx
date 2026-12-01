@@ -1,91 +1,432 @@
-/**
- * Future n8n Chatbot UI seam.
- * Keeps a visually consistent entry point in the sidebar and opens a clear,
- * honest "Coming soon" panel without fabricating AI answers.
- */
-import React from 'react';
-import { Sparkles, ArrowUpRight, Bot, ShieldCheck, Send } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+
+import {
+  Bot,
+  Sparkles,
+  ArrowUpRight,
+  Send,
+  ShieldCheck
+} from 'lucide-react';
+
 import { Modal } from './UI';
-import { N8N_ASSISTANT_CONFIG } from '../lib/assistant';
+
+import {
+  MANAGER_ACTIONS
+} from '../lib/assistant';
+
+
+// ================================================
+// SIDEBAR CHATBOT BUTTON
+// ================================================
 
 export function AssistantSidebarCard({ onOpen }) {
+
   return (
     <button
       type="button"
       className="sidebar-spark sidebar-spark-btn"
       onClick={onOpen}
-      aria-label="Open AI assistant information"
+      aria-label="Open Cinema AI Assistant"
     >
-      <span className="spark-top"><Sparkles size={16} /> COMING NEXT</span>
-      <strong>Meet your AI assistant</strong>
-      <p>Smart cinema insights powered by n8n.</p>
+
+      <span className="spark-top">
+        <Sparkles size={16} />
+        AI ASSISTANT
+      </span>
+
+      <strong>
+        Cine Cinema AI
+      </strong>
+
+      <p>
+        Ask about movies, showtimes,
+        reservations and cinema management.
+      </p>
+
       <div className="spark-caption">
-        {N8N_ASSISTANT_CONFIG.statusLabel} <ArrowUpRight size={14} />
+        Open Assistant
+        <ArrowUpRight size={14} />
       </div>
+
     </button>
   );
 }
 
-export function AssistantSeamModal({ onClose }) {
+
+// ================================================
+// CHATBOT MODAL
+// ================================================
+
+export function AssistantSeamModal({
+  onClose,
+  onSendChat,
+  onNavigate,
+
+  // Chat state from Layout.
+  messages,
+  setMessages,
+
+  // Reset conversation.
+  onNewChat
+}) {
+
+  // 2. Text entered by the manager.
+  const [message, setMessage] = useState('');
+
+  // 3. Loading state.
+  const [loading, setLoading] = useState(false);
+
+  // 4. API error message.
+  const [error, setError] = useState('');
+
+  // 5. Chat scrolling.
+  const chatListRef = useRef(null);
+
+  // Focus input when modal opens.
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  // Scroll to the newest message.
+  useEffect(() => {
+
+    if (chatListRef.current) {
+
+      chatListRef.current.scrollTop =
+        chatListRef.current.scrollHeight;
+
+    }
+
+  }, [messages, loading]);
+
+
+  // ================================================
+  // SEND MESSAGE
+  // ================================================
+
+  async function handleSend(event) {
+
+    event.preventDefault();
+
+    const cleanMessage = message.trim();
+
+    // ===========================================
+// BUILD CONVERSATION HISTORY
+// ===========================================
+
+// 1. Initial greeting එක history එකෙන් ඉවත් කරනවා.
+// 2. Manager සහ AI messages පමණක් තෝරනවා.
+// 3. Last 8 messages ලබාගන්නවා.
+// 4. Backend DTO එකට ගැළපෙන format එකට convert කරනවා.
+
+const history = messages
+  .filter((item) =>
+    !item.isGreeting &&
+    (item.role === 'manager' ||
+     item.role === 'assistant')
+  )
+  .slice(-8)
+  .map((item) => ({
+    role: item.role === 'manager'
+      ? 'user'
+      : 'assistant',
+
+    content: item.text.slice(0, 1000),
+  }));
+
+    // Reject invalid messages.
+    if (
+      loading ||
+      cleanMessage.length === 0 ||
+      cleanMessage.length > 300
+    ) {
+      return;
+    }
+
+    setError('');
+
+    // Display the manager's message immediately.
+    setMessages(previous => [
+      ...previous,
+      {
+        role: 'manager',
+        text: cleanMessage,
+        actionId: null,
+      }
+    ]);
+
+    // Clear the input.
+    setMessage('');
+
+    // Disable sending until the request finishes.
+    setLoading(true);
+
+    try {
+
+      // Spring Boot API request.
+      const result = await onSendChat(
+        cleanMessage,
+        history
+      );
+
+      // Validate backend response.
+      if (
+        !result ||
+        typeof result.reply !== 'string' ||
+        !result.reply.trim()
+      ) {
+        throw new Error(
+          'Invalid chatbot response received.'
+        );
+      }
+
+      // Display AI reply.
+      setMessages(previous => [
+        ...previous,
+        {
+          role: 'assistant',
+          text: result.reply,
+          intent: result.intent ?? 'general',
+          actionId: result.actionId ?? null,
+        }
+      ]);
+
+    } catch (err) {
+
+      // Display a useful error.
+      setError(
+        err?.message ||
+        'Unable to contact the AI assistant.'
+      );
+
+    } finally {
+
+      setLoading(false);
+
+    }
+  }
+
+
+  // ================================================
+  // NAVIGATE TO AN APPROVED PAGE
+  // ================================================
+
+  function handleNavigation(actionId) {
+
+    // Only use known action IDs.
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        MANAGER_ACTIONS,
+        actionId
+      )
+    ) {
+      return;
+    }
+
+    const action = MANAGER_ACTIONS[actionId];
+
+    // Navigation is triggered only by a manager click.
+    onNavigate(action.path);
+  }
+
+
+  // ================================================
+  // RENDER CHATBOT
+  // ================================================
+
   return (
+
     <Modal
-      title="Cinema AI Assistant"
-      subtitle="Planned assistant integration"
+      title="Cine Cinema AI Assistant"
+      subtitle="Read-only Manager Assistant"
       onClose={onClose}
     >
-      <div className="assistant-seam-body">
-        <div className="assistant-seam-banner">
-          <div className="assistant-seam-icon"><Bot size={22} /></div>
-          <div>
-            <strong>{N8N_ASSISTANT_CONFIG.statusLabel}</strong>
-            <p>
-              The AI assistant is planned for an upcoming update and is not active yet.
-              Once enabled, it will answer questions using read-only cinema insights.
-            </p>
-          </div>
+
+      <div className="assistant-chat">
+
+        {/* Conversation controls */}
+<div className="assistant-chat-toolbar">
+
+  <span>
+    Conversation History
+  </span>
+
+  <button
+    type="button"
+    className="outline-button"
+    onClick={onNewChat}
+    disabled={loading}
+  >
+    New Chat
+  </button>
+
+</div>
+
+        {/* Security information */}
+        <div className="assistant-chat-security">
+
+          <ShieldCheck size={16} />
+
+          <span>
+            Secure manager access.
+            AI cannot directly modify cinema records.
+          </span>
+
         </div>
 
-        <div className="assistant-seam-architecture">
-          <div className="assistant-seam-row">
-            <ShieldCheck size={17} />
-            <div>
-              <strong>Read-only &amp; manager protected</strong>
-              <p>
-                Assistant queries will run exclusively through authenticated manager access
-                and will never alter showtimes, seats, or payment records automatically.
-              </p>
+
+        {/* Messages */}
+        <div
+          className="assistant-chat-messages"
+          ref={chatListRef}
+          role="log"
+          aria-label="AI chatbot conversation"
+          aria-live="polite"
+        >
+
+          {messages.map((item, index) => {
+
+            const isManager =
+              item.role === 'manager';
+
+            const action =
+              item.actionId &&
+              Object.prototype.hasOwnProperty.call(
+                MANAGER_ACTIONS,
+                item.actionId
+              )
+                ? MANAGER_ACTIONS[item.actionId]
+                : null;
+
+            return (
+
+              <div
+                key={index}
+                className={
+                  'assistant-message ' +
+                  (isManager ? 'manager' : 'bot')
+                }
+              >
+
+                <div className="assistant-message-label">
+
+                  {isManager ? (
+                    'You'
+                  ) : (
+                    <>
+                      <Bot size={14} />
+                      Cine Cinema AI
+                    </>
+                  )}
+
+                </div>
+
+                <div className="assistant-message-text">
+                  {item.text}
+                </div>
+
+                {/* Safe navigation button */}
+                {action && (
+
+                  <button
+                    type="button"
+                    className="assistant-action"
+                    onClick={() =>
+                      handleNavigation(item.actionId)
+                    }
+                  >
+
+                    {action.label}
+
+                    <ArrowUpRight size={15} />
+
+                  </button>
+
+                )}
+
+              </div>
+            );
+
+          })}
+
+
+          {/* AI loading indicator */}
+          {loading && (
+
+            <div className="assistant-message bot">
+
+              <div className="assistant-message-label">
+                <Bot size={14} />
+                Cine Cinema AI
+              </div>
+
+              <div className="assistant-message-text">
+                Thinking…
+              </div>
+
             </div>
+
+          )}
+
+        </div>
+
+
+        {/* Error message */}
+        {error && (
+
+          <div
+            className="assistant-chat-error"
+            role="alert"
+          >
+
+            {error}
+
           </div>
-        </div>
 
-        <div className="assistant-seam-prompts">
-          <span className="eyebrow">PLANNED CAPABILITIES</span>
-          <ul>
-            {N8N_ASSISTANT_CONFIG.examplePrompts.map((prompt) => (
-              <li key={prompt}>{prompt}</li>
-            ))}
-          </ul>
-        </div>
+        )}
 
-        <div className="assistant-seam-input-preview" aria-disabled="true">
+
+        {/* Message input */}
+        <form
+          className="assistant-chat-form"
+          onSubmit={handleSend}
+        >
+
           <input
+            ref={inputRef}
             type="text"
-            disabled
-            value=""
-            placeholder="AI assistant coming soon…"
-            aria-label="Assistant question input (coming soon)"
-          />
-          <button type="button" className="button button-primary" disabled>
-            <Send size={15} /> Send
-          </button>
-        </div>
+            value={message}
+            maxLength={300}
+            placeholder="Ask your cinema assistant…"
+            aria-label="Your message"
+            disabled={loading}
 
-        <div className="modal-actions">
-          <button type="button" className="outline-button" onClick={onClose}>
-            Close
+            onChange={(event) =>
+              setMessage(event.target.value)
+            }
+          />
+
+          <button
+            type="submit"
+            className="button button-primary"
+            disabled={
+              loading ||
+              message.trim().length === 0
+            }
+          >
+
+            <Send size={16} />
+
+            Send
+
           </button>
-        </div>
+
+        </form>
+
       </div>
+
     </Modal>
   );
 }

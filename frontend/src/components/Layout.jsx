@@ -7,7 +7,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Film, CalendarDays, Armchair, Ticket, Building2,
   Menu, Search, Bell, ChevronDown, LogOut, Clapperboard, CircleHelp,
-  X, RefreshCw
+  X, RefreshCw,Bot
 } from 'lucide-react';
 import { AssistantSeamModal, AssistantSidebarCard } from './N8nAssistantSeam';
 
@@ -21,13 +21,38 @@ const navItems = [
 ];
 const pageByPath = Object.fromEntries(navItems.map((item) => [item.path, item]));
 
+/**
+ * Chatbot එකේ ආරම්භක message එක.
+ *
+ * isGreeting = true නිසා මෙම message එක
+ * AI conversation history එකට යවන්නේ නැහැ.
+ */
+const INITIAL_ASSISTANT_MESSAGE = {
+  role: 'assistant',
+  text:
+    'ආයුබෝවන්! 👋 මම Cine Cinema AI Assistant. ' +
+    'Movies, showtimes, bookings සහ cinema management ' +
+    'ගැන මගෙන් අහන්න පුළුවන්.',
+  actionId: null,
+  isGreeting: true,
+};
+
 export default function Layout({
-  children, logout, query, setQuery, notice, refresh, refreshing, cinemaName, cinemaEmail,
+  children, logout, query, setQuery, notice, refresh, refreshing, cinemaName, cinemaEmail,onSendChat,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  /**
+ * Chat history Layout එකේ තබනවා.
+ *
+ * Chatbot modal එක close කළත්
+ * Layout mounted නිසා messages පවතිනවා.
+ */
+const [assistantMessages, setAssistantMessages] = useState(
+  () => [{ ...INITIAL_ASSISTANT_MESSAGE }]
+);
 
   const searchInputRef = useRef(null);
   const userMenuRef = useRef(null);
@@ -297,7 +322,52 @@ export default function Layout({
           ))}
       </nav>
 
-      {assistantOpen && <AssistantSeamModal onClose={() => setAssistantOpen(false)} />}
+      {/* Floating AI Assistant Button */}
+<button
+  type="button"
+  className="assistant-floating-button"
+  onClick={() => setAssistantOpen(true)}
+  aria-label="Open Cinema AI Assistant"
+  aria-expanded={assistantOpen}
+>
+  <Bot size={22} />
+  <span>AI Assistant</span>
+</button>
+
+
+{/* Working AI Chatbot */}
+{assistantOpen && (
+
+  <AssistantSeamModal
+
+  // Modal close කිරීම.
+  onClose={() => setAssistantOpen(false)}
+
+  // Backend AI request function.
+  onSendChat={onSendChat}
+
+  // Previous conversation messages.
+  messages={assistantMessages}
+
+  // Messages update කරන function එක.
+  setMessages={setAssistantMessages}
+
+  // New Chat button එකට අදාළ function එක.
+  onNewChat={() => {
+    setAssistantMessages([
+      { ...INITIAL_ASSISTANT_MESSAGE }
+    ]);
+  }}
+
+  // Safe navigation.
+  onNavigate={(path) => {
+    setAssistantOpen(false);
+    navigate(path);
+  }}
+
+/>
+
+)}
     </div>
   );
 }

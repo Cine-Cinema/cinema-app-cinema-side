@@ -45,11 +45,17 @@ public class ChatbotContextService {
 
     private final CinemaProfileService cinemaProfileService;
 
+    /**
+     * Read-only booking statistics.
+     */
+    private final ReservationStatisticsService reservationStatisticsService;
+
     public ChatbotContextService(
             MovieRepository movieRepository,
             ShowtimeRepository showtimeRepository,
             CatalogSnapshotService catalogSnapshotService,
             CinemaProfileService cinemaProfileService,
+            ReservationStatisticsService reservationStatisticsService,
             Clock clock
     ) {
 
@@ -58,6 +64,7 @@ public class ChatbotContextService {
         this.catalogSnapshotService = catalogSnapshotService;
         this.cinemaProfileService = cinemaProfileService;
         this.clock = clock;
+        this.reservationStatisticsService = reservationStatisticsService;
     }
 
     /**
@@ -243,6 +250,16 @@ public class ChatbotContextService {
         context.put("movies", movies);
 
         context.put("upcomingShowtimes", showtimes);
+
+        // Read-only reservation statistics ලබාගන්නවා.
+        Map<String, Object> reservationStatistics =
+                reservationStatisticsService.buildSummary();
+
+// AI chatbot context එකට එකතු කරනවා.
+        context.put(
+                "reservationStatistics",
+                reservationStatistics
+        );
 
         context.put(
                 "moviesTruncated",

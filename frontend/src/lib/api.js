@@ -48,6 +48,7 @@ export const API_PATHS = Object.freeze({
   register: '/api/auth/register',
   login: '/api/auth/login',
   movies: '/api/movies',
+  chatbotMessage: '/api/chatbot/message',
   movieArchive: (id) => `/api/movies/${encodeURIComponent(id)}/archive`,
   moviePurge: (id) => `/api/movies/${encodeURIComponent(id)}/purge`,
   showtimes: '/api/showtimes',

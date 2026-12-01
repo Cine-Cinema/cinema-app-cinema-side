@@ -116,6 +116,39 @@ export function Workspace() {
     }
   }, [disconnect, navigate]);
 
+
+  /**
+ * Authenticated Manager AI chatbot request.
+ *
+ * React -> Spring Boot -> n8n -> AI
+ *
+ * Existing guard() function එක මඟින්
+ * expired JWT errors handle කරයි.
+ */
+/**
+ * Authenticated Manager chatbot request.
+ *
+ * message - Current user question.
+ * history - Last conversation messages.
+ */
+const sendChatMessage = useCallback(
+  async (message, history = []) => {
+
+    return guard(() =>
+      request(API_PATHS.chatbotMessage, {
+        token,
+        method: 'POST',
+        body: {
+          message,
+          history
+        },
+      })
+    );
+
+  },
+  [guard, token]
+);
+
   /**
    * Reloads cinema data from Spring Boot REST endpoints:
    *   1. Movies, showtimes, reservations, and manager profile in parallel.
@@ -478,6 +511,7 @@ export function Workspace() {
               <Navigate to="/login" replace state={{ from: `${pathname}${search || ''}` }} />
             ) : (
               <Layout
+                onSendChat={sendChatMessage}
                 logout={disconnect}
                 query={query}
                 setQuery={setQuery}

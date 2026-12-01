@@ -13,6 +13,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 /**
  * Provides database operations for customer reservations.
@@ -49,7 +50,51 @@ public interface ReservationRepository
     List<Reservation> findByShowtimeIdAndStatusOrderByCreatedAtDesc(
             Long showtimeId,
             ReservationStatus status
+    );/**
+     * නිශ්චිත status එකක තිබෙන reservation ගණන ලබාගනී.
+     *
+     * උදාහරණ:
+     * CONFIRMED = 12
+     * PAID = 8
+     */
+    long countByStatus(ReservationStatus status);
+
+
+    /**
+     * ලබාදුන් කාල පරාසය තුළ create වූ
+     * reservations ගණන ලබාගනී.
+     *
+     * start inclusive.
+     * end exclusive.
+     */
+    long countByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            LocalDateTime start,
+            LocalDateTime end
     );
+
+
+    /**
+     * කාල පරාසයක් තුළ create වූ reservations අතර
+     * නිශ්චිත current status එකක ඇති ගණන ලබාගනී.
+     */
+    long countByStatusAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            ReservationStatus status,
+            LocalDateTime start,
+            LocalDateTime end
+    );
+
+
+    /**
+     * නිශ්චිත කාල පරාසයකදී cancel වූ
+     * reservations ගණන ලබාගනී.
+     */
+    long countByStatusAndCancelledAtGreaterThanEqualAndCancelledAtLessThan(
+            ReservationStatus status,
+            LocalDateTime start,
+            LocalDateTime end
+    );
+
+
 
     /**
      * Retrieves reservations for a particular showtime
