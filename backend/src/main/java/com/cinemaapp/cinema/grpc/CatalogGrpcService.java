@@ -196,6 +196,10 @@ public class CatalogGrpcService
 
                         .setActive(
                                 (Boolean) snapshot.get("active")
+                        )
+
+                        .setDurationMinutes(
+                                ((Number) snapshot.get("durationMinutes")).intValue()
                         );
 
         // The description may be null.
