@@ -71,6 +71,14 @@ public class SecurityConfig {
                                 "/api/auth/login"
                         ).permitAll()
 
+                        // The Daily Report endpoint uses its own secret-header authentication.
+                        // Its controller rejects missing or incorrect keys with HTTP 401.
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/automation/daily-report"
+                        ).permitAll()
+
 
                         .requestMatchers(
                                 HttpMethod.POST,
