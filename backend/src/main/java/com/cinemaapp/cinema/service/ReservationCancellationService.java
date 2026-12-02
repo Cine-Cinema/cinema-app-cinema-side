@@ -30,12 +30,12 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * ගෙවා නොමැති ({@code CONFIRMED}) bookings ආරක්ෂිතව අවලංගු කර ({@code CANCELLED}),
- * {@code reservation_seat} වගුවේ {@code uq_showtime_seat} constraint එක නිදහස් කිරීම හා
- * {@code reservation_seat_history} වගුවේ මුල් ආසන ඉතිහාසය රඳවා ගැනීම සිදු කරන Service පන්තියයි.
+ * Service that safely cancels unpaid ({@code CONFIRMED}) bookings ({@code CANCELLED}),
+ * frees the {@code uq_showtime_seat} constraint in {@code reservation_seat}, and saves the
+ * original seat history in {@code reservation_seat_history}.
  *
- * <p>Deadlock වැළැක්වීමේ නීතිය: සෑම write මෙහෙයුමකදීම පළමුව {@code Showtime} row lock
- * ({@code findByIdForUpdate}) ලබාගෙන, දෙවනුව {@code Reservation} row lock ලබාගනී.
+ * <p>Deadlock rule: every write action always locks the {@code Showtime} row first
+ * ({@code findByIdForUpdate}), and then locks the {@code Reservation} row second.
  */
 @Service
 public class ReservationCancellationService {
@@ -54,7 +54,7 @@ public class ReservationCancellationService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Default Asia/Colombo clock භාවිතා කරන convenience constructor එක. */
+    /** Convenience constructor that uses the default Asia/Colombo clock. */
     public ReservationCancellationService(
             ReservationRepository reservationRepository,
             ReservationSeatRepository reservationSeatRepository,
@@ -90,18 +90,18 @@ public class ReservationCancellationService {
     }
 
     /**
-     * Customer-initiated cancellation (Fan backend හරහා Kafka හෝ Dev API මඟින් එවනු ලබයි).
+     * Customer-requested cancellation (sent from the Fan backend via Kafka or the Dev API).
      *
-     * <p>වලංගු කොන්දේසි:
+     * <p>Rules:
      * <ol>
-     *   <li>Reservation එක {@code customerId} හිමිකරුටම අයත් විය යුතුය.</li>
-     *   <li>Showtime එක තවම ආරම්භ වී නොතිබිය යුතුය ({@code now < showtimeStart}).</li>
-     *   <li>තත්ත්වය {@code CONFIRMED} විය යුතුය ({@code PAID} හෝ {@code REJECTED} අවලංගු කළ නොහැක).</li>
-     *   <li>දැනටමත් {@code CANCELLED} නම් idempotent ලෙස ප්‍රතිචාර දක්වයි.</li>
+     *   <li>The reservation must belong to the given {@code customerId}.</li>
+     *   <li>The showtime must not have started yet ({@code now < showtimeStart}).</li>
+     *   <li>The status must be {@code CONFIRMED} ({@code PAID} or {@code REJECTED} cannot be cancelled).</li>
+     *   <li>If it is already {@code CANCELLED}, returns the same accepted result safely.</li>
      * </ol>
      *
-     * <p>Booking confirm වීමට පෙර CANCEL පණිවිඩයක් ආවොත්, ව්‍යාජ REJECTED row එකක් database හි
-     * save නොකරයි (එවිට පසුව එන CREATE පණිවිඩය අවහිර නොවේ).
+     * <p>If a CANCEL message arrives before the booking is confirmed, no fake REJECTED row is
+     * saved to the database (so a later CREATE message is not blocked).
      */
     @Transactional
     public ReservationCancellationResult cancelCustomerReservation(
@@ -117,7 +117,7 @@ public class ReservationCancellationService {
             );
         }
 
-        // 1. Non-locking lookup මඟින් showtimeId සොයාගනී (booking confirm වීමට පෙර CANCEL ආවොත් check කරයි)
+        // 1. Look up without a lock to get showtimeId (handles CANCEL arriving before booking exists)
         Optional<Reservation> initialLookup = reservationRepository.findById(validId);
         if (initialLookup.isEmpty()) {
             logger.warn("Cancellation requested before reservation exists: id={}", validId);
@@ -131,7 +131,7 @@ public class ReservationCancellationService {
             );
         }
 
-        // 2. Global lock order: Showtime FIRST, then Reservation (deadlock වැළැක්වීමට)
+        // 2. Global lock order: Showtime FIRST, then Reservation (prevents deadlocks)
         Showtime showtime = showtimeRepository
                 .findByIdForUpdate(initialLookup.get().getShowtimeId())
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -143,7 +143,7 @@ public class ReservationCancellationService {
                         "Reservation not found with id: " + validId
                 ));
 
-        // 3. Ownership check (වෙනත් Fan කෙනෙකුගේ booking එකක් අවලංගු කිරීම වළක්වයි)
+        // 3. Owner check (stops one Fan from cancelling another Fan's booking)
         if (!Objects.equals(reservation.getCustomerId(), customerId)) {
             logger.warn(
                     "Unauthorized cancellation attempt blocked: reservationId={}, requestedCustomerId={}",
@@ -173,7 +173,7 @@ public class ReservationCancellationService {
             );
         }
 
-        // 5. PAID හෝ REJECTED bookings සරල customer flow එකෙන් cancel කිරීම වළක්වයි
+        // 5. Block cancelling PAID or REJECTED bookings through normal customer flow
         if (reservation.getStatus() == ReservationStatus.PAID) {
             return new ReservationCancellationResult(
                     validId,
@@ -195,7 +195,7 @@ public class ReservationCancellationService {
             );
         }
 
-        // 6. Screening ආරම්භ වූ පසු customer cancellation වළක්වයි
+        // 6. Block customer cancellation after the screening has started
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime showtimeStart = LocalDateTime.of(
                 showtime.getShowDate(),
@@ -217,8 +217,8 @@ public class ReservationCancellationService {
     }
 
     /**
-     * Authenticated Cinema Manager විසින් ගෙවා නොමැති ({@code CONFIRMED}) reservation එකක්
-     * අවලංගු කර ආසන නිදහස් කිරීමට භාවිතා කරයි.
+     * Used by the signed-in Cinema Manager to cancel an unpaid ({@code CONFIRMED})
+     * reservation and free its seats.
      */
     @Transactional
     public ReservationCancellationResult cancelByManager(
@@ -276,9 +276,9 @@ public class ReservationCancellationService {
     }
 
     /**
-     * Active {@code reservation_seat} පේළි මකා {@code uq_showtime_seat} නිදහස් කිරීමට පෙර
-     * {@code reservation_seat_history} වගුවේ මුල් ආසන සුරැක, {@code Reservation} status
-     * යාවත්කාලීන කර {@code AFTER_COMMIT} catalog refresh event එකක් publish කරයි.
+     * Saves original seats to {@code reservation_seat_history} before deleting active
+     * {@code reservation_seat} rows to free {@code uq_showtime_seat}, updates the
+     * {@code Reservation} status, and publishes an {@code AFTER_COMMIT} catalog refresh event.
      */
     private ReservationCancellationResult executeCancellation(
             Reservation reservation,
@@ -288,7 +288,7 @@ public class ReservationCancellationService {
     ) {
         String reservationId = reservation.getId();
 
-        // 1. Active seat allocations කියවා sorted ලැයිස්තුව සාදයි
+        // 1. Read active booked seats and make a sorted list
         List<ReservationSeat> activeSeats =
                 reservationSeatRepository.findById_ReservationId(reservationId);
 
@@ -297,7 +297,7 @@ public class ReservationCancellationService {
                 .sorted()
                 .toList();
 
-        // 2. මුල් ආසන විස්තර reservation_seat_history වගුවේ ආරක්ෂා කරයි
+        // 2. Save original seat details in the reservation_seat_history table
         if (!activeSeats.isEmpty()) {
             List<ReservationSeatHistory> historyRows = activeSeats.stream()
                     .map(seat -> new ReservationSeatHistory(
@@ -309,18 +309,18 @@ public class ReservationCancellationService {
                     .toList();
             reservationSeatHistoryRepository.saveAllAndFlush(historyRows);
 
-            // 3. Active seat allocations මකා uq_showtime_seat නිදහස් කරයි (වෙනත් අයෙකුට නැවත book කළ හැක)
+            // 3. Delete active seat rows to free uq_showtime_seat so others can book those seats
             reservationSeatRepository.deleteByReservationId(reservationId);
             reservationSeatRepository.flush();
         }
 
-        // 4. මුල් reservationId සහ totalAmount එලෙසම තබා status, cancelledAt, reason යාවත්කාලීන කරයි
+        // 4. Keep reservationId and totalAmount unchanged; update status, cancelledAt, and reason
         reservation.setStatus(ReservationStatus.CANCELLED);
         reservation.setCancelledAt(now);
         reservation.setReason(cleanReason);
         reservationRepository.saveAndFlush(reservation);
 
-        // 5. Transaction commit වූ පසු Kafka cinema.catalog හි නව available seats ප්‍රකාශයට පත් කරයි
+        // 5. Publish updated free seats to Kafka cinema.catalog after the transaction commits
         eventPublisher.publishEvent(new CatalogRefreshRequestedEvent(showtime.getId()));
 
         logger.info(

@@ -128,19 +128,15 @@ export function Workspace() {
 
 
   /**
- * Authenticated Manager AI chatbot request.
- *
- * React -> Spring Boot -> n8n -> AI
- *
- * Existing guard() function එක මඟින්
- * expired JWT errors handle කරයි.
- */
-/**
- * Authenticated Manager chatbot request.
- *
- * message - Current user question.
- * history - Last conversation messages.
- */
+   * Sends a chatbot request for the signed-in manager.
+   *
+   * React -> Spring Boot -> n8n -> AI
+   *
+   * Uses the existing guard() function to handle expired JWT errors.
+   *
+   * message - Current user question.
+   * history - Last conversation messages.
+   */
 const sendChatMessage = useCallback(
   async (message, history = []) => {
 

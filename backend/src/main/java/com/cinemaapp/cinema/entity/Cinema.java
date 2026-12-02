@@ -3,9 +3,9 @@ package com.cinemaapp.cinema.entity;
 import jakarta.persistence.*;
 
 /**
- * {@code cinema} වගුව නිරූපණය කරන JPA Entity පන්තියයි (Manager authentication සහ venue profile).
+ * JPA entity for the {@code cinema} table (manager login and cinema profile).
  *
- * <p>මුරපද BCrypt hash ලෙස පමණක් ගබඩා කරයි; email lowercase ලෙස unique වේ.
+ * <p>Passwords are stored only as BCrypt hashes, and emails are unique in lowercase.
  */
 @Entity
 @Table(name = "cinema")

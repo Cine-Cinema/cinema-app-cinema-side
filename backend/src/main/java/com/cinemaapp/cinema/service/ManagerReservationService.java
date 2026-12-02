@@ -56,7 +56,7 @@ public class ManagerReservationService {
     private final ShowtimeRepository showtimeRepository;
     private final MovieRepository movieRepository;
 
-    /** Legacy tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy tests. */
     public ManagerReservationService(
             ReservationRepository reservationRepository,
             ReservationSeatRepository reservationSeatRepository,
@@ -155,8 +155,8 @@ public class ManagerReservationService {
     }
 
     /**
-     * ස්ථිරව මකා දැමූ showtimes/movies වල ආරක්ෂිත ගෙවීම් හා booking ඉතිහාසය ({@code reservation_archive})
-     * Manager හට පරීක්ෂා කිරීමට ලබා දෙයි.
+     * Lets the manager view saved payment and booking history ({@code reservation_archive})
+     * for permanently deleted showtimes or movies.
      */
     @Transactional(readOnly = true)
     public List<ReservationArchive> listArchivedReservations() {
@@ -292,7 +292,7 @@ public class ManagerReservationService {
                     .add(seat.getSeatNumber());
         }
 
-        // CANCELLED bookings සඳහා active seats මකා ඇති බැවින් history වගුවෙන් මුල් ආසන ලබා ගනී
+        // Active seats are deleted for CANCELLED bookings, so load the original seats from history
         if (reservationSeatHistoryRepository != null) {
             List<String> cancelledIds = reservations.stream()
                     .filter(r -> r.getStatus() == ReservationStatus.CANCELLED)

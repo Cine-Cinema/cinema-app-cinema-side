@@ -11,8 +11,8 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * අවලංගු කළ reservations වල මුල් ආසන ඉතිහාසය ({@code reservation_seat_history})
- * කියවීමට සහ කළමනාකරණය කිරීමට භාවිතා කරන Spring Data JPA Repository interface එකයි.
+ * Spring Data JPA repository for reading and managing original seat history
+ * ({@code reservation_seat_history}) for cancelled reservations.
  */
 public interface ReservationSeatHistoryRepository
         extends JpaRepository<ReservationSeatHistory, ReservationSeatId> {

@@ -7,9 +7,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import java.util.List;
 
 /**
- * Authenticated Manager AI chatbot පණිවිඩ n8n gateway වෙත යොමු කරන REST Controller එකයි.
+ * REST controller that sends signed-in Manager AI chatbot messages to the n8n gateway.
  *
- * <p>ආරක්ෂක සීමාව: Chatbot හට PostgreSQL write access නොමැති අතර 1–300 අකුරු සීමාව පරීක්ෂා කරයි.
+ * <p>Safety limit: the chatbot cannot write to PostgreSQL and messages must be 1 to 300 characters.
  */
 @RestController
 @RequestMapping("/api/chatbot")
@@ -29,10 +29,9 @@ public class ChatbotController {
     }
 
     /**
-     * Authenticated Cinema Managerගෙන් chatbot message ලබාගනී.
+     * Receives a chatbot message from the signed-in Cinema Manager.
      *
-     * JWT authentication එකෙන් ලැබෙන cinemaId එක භාවිත කර
-     * නිවැරදි Cinema Profile information ලබාගැනීමට ඉඩ සලසයි.
+     * Uses the cinemaId from JWT login so it loads the right Cinema Profile.
      */
     @PostMapping("/message")
     public ChatReply sendMessage(
@@ -40,7 +39,7 @@ public class ChatbotController {
             @RequestBody ChatRequest request
     ) {
 
-        // 1. Authenticated cinema account එක verify කරනවා.
+        // 1. Check that the manager is signed in.
         if (cinemaId == null) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
@@ -48,7 +47,7 @@ public class ChatbotController {
             );
         }
 
-        // 2. User message එක validate කරනවා.
+        // 2. Check that the user message is valid.
         if (request == null ||
                 request.message() == null ||
                 request.message().isBlank() ||
@@ -60,14 +59,12 @@ public class ChatbotController {
             );
         }
 
-        // 3. Message එක සහ authenticated cinemaId එක
-        //    ChatbotGatewayService වෙත යවනවා.
-        // කලින් conversation messages validate කරනවා.
+        // 3. Validate past chat messages before sending the message and cinemaId
+        //    to ChatbotGatewayService.
         List<ChatTurn> history =
                 validateHistory(request.history());
 
-        // Authenticated cinema account එක සඳහා
-// request limit එක පරීක්ෂා කරනවා.
+        // Check the request limit for this cinema account.
         if (!rateLimiter.tryAcquire(cinemaId)) {
 
             throw new ResponseStatusException(
@@ -76,8 +73,7 @@ public class ChatbotController {
             );
         }
 
-// Current message සහ validated history
-// gateway service එකට යවනවා.
+        // Send the current message and validated history to the gateway service.
         return chatbotService.ask(
                 request.message().trim(),
                 cinemaId,
@@ -86,22 +82,20 @@ public class ChatbotController {
     }
 
     /**
-     * Frontend එකෙන් එවන conversation history validate කරයි.
+     * Validates the chat history sent from the frontend.
      *
-     * Client-side data විශ්වාස නොකර,
-     * backend එකේදී නැවත validation සිදු කරයි.
+     * Never trusts client data blindly; checks it again on the backend.
      */
     private List<ChatTurn> validateHistory(
             List<ChatTurn> history
     ) {
 
-        // පරණ clients history නොයවන විට
-        // empty list එකක් භාවිත කරනවා.
+        // Use an empty list if an older client sends no history.
         if (history == null) {
             return List.of();
         }
 
-        // AI වෙත අසීමිත messages යැවීම වළක්වනවා.
+        // Stop clients from sending too many messages to the AI.
         if (history.size() > 8) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -109,7 +103,7 @@ public class ChatbotController {
             );
         }
 
-        // සෑම historical message එකක්ම validate කරනවා.
+        // Check every message in the chat history.
         for (ChatTurn turn : history) {
 
             if (turn == null ||
@@ -132,7 +126,7 @@ public class ChatbotController {
                 );
             }
 
-            // Empty සහ excessively long messages reject කරනවා.
+            // Reject empty or overly long messages.
             if (turn.content().isBlank() ||
                     turn.content().length() > 1000) {
 
@@ -148,10 +142,10 @@ public class ChatbotController {
 
     // JSON request structure.
     /**
-     * Manager chatbot request එක.
+     * Manager chatbot request.
      *
-     * message - දැන් අසන ප්‍රශ්නය.
-     * history - කලින් conversation messages.
+     * message - Current question being asked.
+     * history - Earlier conversation messages.
      */
     public record ChatRequest(
             String message,
@@ -159,8 +153,7 @@ public class ChatbotController {
     ) {
 
         /**
-         * කලින් තිබුණු message-only request
-         * සහ Java test code සමඟ compatibility සඳහා.
+         * Kept for older message-only requests and Java tests.
          */
         public ChatRequest(String message) {
             this(message, List.of());
@@ -168,14 +161,14 @@ public class ChatbotController {
     }
 
     /**
-     * Conversation history එකේ එක් message එකක්.
+     * One message in the conversation history.
      *
      * role:
-     *   user      - Manager එවූ message එක.
-     *   assistant - AI ලබාදුන් පිළිතුර.
+     *   user      - Message sent by the manager.
+     *   assistant - Reply given by the AI.
      *
      * content:
-     *   Message එකේ actual text.
+     *   Actual text of the message.
      */
     public record ChatTurn(
             String role,
@@ -184,18 +177,18 @@ public class ChatbotController {
 
     // JSON response structure.
     /**
-     * n8n AI chatbot එකෙන් React frontend වෙත යවන පිළිතුර.
+     * Reply sent from the n8n AI chatbot back to the React frontend.
      *
-     * reply    - AI විසින් ලබාදුන් text answer එක.
-     * intent   - Managerගේ ප්‍රශ්නයේ category එක.
-     * actionId - Frontend navigation සඳහා optional action එක.
+     * reply    - Text answer from the AI.
+     * intent   - Category of the manager's question.
+     * actionId - Optional action for frontend navigation.
      */
     public record ChatReply(
             String reply,
             String intent,
             String actionId
     ) {
-        // Existing two-argument calls/tests සමඟ compatibility සඳහා.
+        // Kept for existing two-argument calls and tests.
         public ChatReply(String reply, String intent) {
             this(reply, intent, null);
         }

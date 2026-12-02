@@ -12,8 +12,8 @@ export const N8N_ASSISTANT_CONFIG = Object.freeze({
 /**
  * Approved navigation actions.
  *
- * AI සහ n8n වලින් එන arbitrary URLs භාවිත නොකර,
- * frontend එකේ අපි define කරන safe routes පමණක් භාවිත කරයි.
+ * Instead of using arbitrary URLs from the AI or n8n,
+ * only safe routes defined in the frontend are allowed.
  */
 export const MANAGER_ACTIONS = Object.freeze({
 

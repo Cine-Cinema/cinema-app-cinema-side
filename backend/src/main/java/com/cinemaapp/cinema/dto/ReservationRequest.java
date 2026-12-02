@@ -13,12 +13,11 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Fan backend එකෙන් ලැබෙන reservation request DTO එකයි.
+ * Reservation request DTO sent from the Fan backend.
  *
- * <p>Cinema backend එක මිල හා ආසන වලංගුතාවයේ අවසන් තීරකයා (authoritative source) වේ.
- * Optional {@code expectedPrice} field එක ලබා දුන් විට පමණක්, customer දුටු මිල හා
- * Cinema database මිල නොගැළපේ නම් stale-price booking ප්‍රතික්ෂේප කරයි; null නම්
- * පවතින කොන්ත්‍රාත්තුව ලෙසම ක්‍රියා කරයි.
+ * <p>The Cinema backend is the official source of truth for prices and seats.
+ * If the optional {@code expectedPrice} field is sent and does not match the Cinema database
+ * price, the booking is rejected to protect against old prices; if null, it works as before.
  */
 public class ReservationRequest {
 
@@ -45,9 +44,9 @@ public class ReservationRequest {
     private List<@NotNull @Positive Integer> seatNumbers;
 
     /**
-     * Backward-compatible optional field: Fan UI හි customer දුටු ඒකක ticket මිල.
-     * Cinema විසින් totalAmount ගණනය කිරීමට කිසිවිටෙකත් මෙය භාවිත නොකරයි; මිල වෙනස් වී ඇත්දැයි
-     * තහවුරු කිරීමට (stale-price protection) පමණක් යොදාගනී.
+     * Backward-compatible optional field: the ticket price the customer saw in the Fan UI.
+     * Cinema never uses this to calculate totalAmount; it only checks if the price changed
+     * (stale-price protection).
      */
     @DecimalMin(
             value = "0.00",

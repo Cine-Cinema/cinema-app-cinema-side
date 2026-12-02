@@ -8,8 +8,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 /**
  * Security configuration class that provides the application's password hashing bean.
  *
- * <p>මුරපද BCrypt මඟින් ආරක්ෂිතව hash කිරීමට {@link PasswordEncoder} bean එක සපයයි.
- * {@link SecurityConfig} සමඟ circular dependency ඇති නොවීමට වෙනම තබා ඇත.
+ * <p>Provides a {@link PasswordEncoder} bean to hash passwords safely with BCrypt.
+ * Kept separate from {@link SecurityConfig} to avoid a circular dependency.
  */
 @Configuration
 public class PasswordConfig {

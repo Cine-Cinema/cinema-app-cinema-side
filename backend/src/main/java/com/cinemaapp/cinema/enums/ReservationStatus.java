@@ -1,16 +1,16 @@
 package com.cinemaapp.cinema.enums;
 
 /**
- * Cinema backend මඟින් කළමනාකරණය කරන reservation එකක තත්ත්වය (Lifecycle Status) නිරූපණය කරයි.
+ * Status of a reservation managed by the Cinema backend.
  *
  * <ul>
- *   <li>{@link #CONFIRMED} — ඉල්ලූ ආසන සාර්ථකව වෙන් කර ඇත (තවම ගෙවා නැත).</li>
- *   <li>{@link #REJECTED}  — Booking ඉල්ලීම ප්‍රතික්ෂේප විය (ආසන වෙන් කර නැත).</li>
- *   <li>{@link #PAID}      — Customer ගෙවීම සිදු කර ඇති බව Manager තහවුරු කර ඇත.</li>
- *   <li>{@link #CANCELLED} — ගෙවා නොතිබූ CONFIRMED booking එකක් අවලංගු කර ආසන නිදහස් කර ඇත.</li>
+ *   <li>{@link #CONFIRMED} — Requested seats are booked (not paid yet).</li>
+ *   <li>{@link #REJECTED}  — Booking request was rejected (no seats booked).</li>
+ *   <li>{@link #PAID}      — Manager confirmed that the customer has paid.</li>
+ *   <li>{@link #CANCELLED} — Unpaid CONFIRMED booking was cancelled and seats were freed.</li>
  * </ul>
  *
- * <p>Fan backend එක Kafka ප්‍රතිචාරය ලැබෙන තුරු තම local DB හි {@code PENDING} භාවිතා කළ හැක.
+ * <p>The Fan backend may use {@code PENDING} in its local DB while waiting for the Kafka reply.
  */
 public enum ReservationStatus {
 

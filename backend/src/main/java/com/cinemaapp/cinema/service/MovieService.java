@@ -24,8 +24,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * චිත්‍රපට නාමාවලිය (Movie catalog) CRUD, archive/unarchive, සහ catalog refresh
- * මෙහෙයුම් කළමනාකරණය කරන Service පන්තියයි.
+ * Service that manages movie catalog CRUD, archive/unarchive, and catalog refresh actions.
  */
 @Service
 public class MovieService {
@@ -37,7 +36,7 @@ public class MovieService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Legacy unit tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy unit tests. */
     public MovieService(
             MovieRepository movieRepository,
             MovieImageRepository movieImageRepository,
@@ -169,17 +168,17 @@ public class MovieService {
     }
 
     /**
-     * චිත්‍රපටයක් archive හෝ unarchive කරයි.
+     * Archives or unarchives a movie.
      *
-     * <p>Archive කරන විට ({@code archived = true}):
+     * <p>When archiving ({@code archived = true}):
      * <ul>
-     *   <li>දැනට {@code active = true} පවතින showtimes lock කර {@code active = false} බවට පත් කර
-     *       Kafka {@code cinema.catalog} හරහා update යවයි.</li>
-     *   <li>පවතින customer bookings ({@code CONFIRMED}/{@code PAID}) කිසිවිටෙකත් අවලංගු නොකරයි.</li>
+     *   <li>Locks active showtimes ({@code active = true}), sets {@code active = false},
+     *       and sends updates via Kafka {@code cinema.catalog}.</li>
+     *   <li>Never cancels existing customer bookings ({@code CONFIRMED}/{@code PAID}).</li>
      * </ul>
      *
-     * <p>Unarchive කරන විට ({@code archived = false}) පැරණි showtimes ස්වයංක්‍රීයව activate නොකරයි;
-     * Manager හට අවශ්‍ය නම් වෙනම activate හෝ නව showtimes schedule කළ හැක.
+     * <p>When unarchiving ({@code archived = false}), old showtimes are not turned back on
+     * automatically; the manager can activate them separately or add new showtimes.
      */
     @Transactional
     public MovieResponse archiveMovie(Long id, boolean archived) {

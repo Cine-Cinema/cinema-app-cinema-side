@@ -23,16 +23,14 @@ import com.cinemaapp.cinema.dto.CinemaResponse;
 import com.cinemaapp.cinema.service.CinemaProfileService;
 
 /**
- * Cinema Manager AI Bot එකට අවශ්‍ය
- * read-only database information සකස් කරයි.
+ * Prepares read-only database information for the Cinema Manager AI Bot.
  *
- * Movie, showtime, price සහ seat availability
- * ලබාගැනීමට existing services භාවිත කරයි.
+ * Uses existing services to get movie, showtime, price, and seat availability data.
  */
 @Service
 public class ChatbotContextService {
 
-    // AI model එකට යවන records ගණන සීමා කරයි.
+    // Limit how many records are sent to the AI model.
     private static final int MAX_RECORDS = 25;
 
     private final MovieRepository movieRepository;
@@ -68,8 +66,7 @@ public class ChatbotContextService {
     }
 
     /**
-     * Manager chatbot එකට ලබාදෙන
-     * database context එක නිර්මාණය කරයි.
+     * Builds the database context sent to the manager chatbot.
      */
     public Map<String, Object> buildManagerContext(
             Long cinemaId
@@ -77,57 +74,55 @@ public class ChatbotContextService {
 
         LocalDateTime now = LocalDateTime.now(clock);
 
-// =======================================
-// CINEMA PROFILE INFORMATION
-// =======================================
+        // =======================================
+        // CINEMA PROFILE INFORMATION
+        // =======================================
 
-// 1. Authenticated managerගේ Cinema Profile ලබාගන්නවා.
+        // 1. Get the signed-in manager's Cinema Profile.
         CinemaResponse cinema =
                 cinemaProfileService.getProfile(cinemaId);
 
-// 2. AI model එකට ලබාදෙන fields පමණක් තෝරනවා.
+        // 2. Pick only the fields to share with the AI model.
         Map<String, Object> cinemaProfile =
                 new LinkedHashMap<>();
 
-// 3. Cinema name එක එකතු කරනවා.
+        // 3. Add cinema name.
         cinemaProfile.put(
                 "name",
                 cinema.getName()
         );
 
-// 4. Cinema address එක එකතු කරනවා.
+        // 4. Add cinema address.
         cinemaProfile.put(
                 "address",
                 cinema.getAddress()
         );
 
-// 5. Database එකේ phone number field එකක් නැති නිසා
-//    phone number එක නොදන්නා බව සඳහන් කරනවා.
+        // 5. The database has no phone field, so set it to null (unknown).
         cinemaProfile.put(
                 "contactPhone",
                 null
         );
 
-// 6. Manager login email එක official contact email
-//    ලෙස assume නොකරනවා.
+        // 6. Do not assume the manager login email is the public contact email.
         cinemaProfile.put(
                 "publicContactEmail",
                 null
         );
 
-// 7. Website එකක් verify කරලා නැහැ.
+        // 7. No verified website is stored.
         cinemaProfile.put(
                 "website",
                 null
         );
 
-        // 1. Database එකෙන් movies ලබාගන්නවා.
+        // 1. Load movies from the database.
         List<Movie> allMovies =
                 movieRepository.findAll(
                         Sort.by("title")
                 );
 
-        // 2. Movies සඳහා ආරක්ෂිත fields තෝරනවා.
+        // 2. Pick safe fields for each movie.
         List<Map<String, Object>> movies = allMovies
                 .stream()
                 .limit(MAX_RECORDS)
@@ -149,14 +144,14 @@ public class ChatbotContextService {
                 })
                 .toList();
 
-        // 3. සියලු showtimes කාල අනුපිළිවෙළින් ලබාගන්නවා.
+        // 3. Load all showtimes sorted by date and time.
         List<Showtime> upcomingShowtimes =
                 showtimeRepository.findAll(
                                 Sort.by("showDate", "showTime")
                         )
                         .stream()
 
-                        // ආරම්භ වී නැති showtimes පමණයි.
+                        // Keep only showtimes that have not started yet.
                         .filter(showtime -> {
 
                             LocalDateTime start =
@@ -169,7 +164,7 @@ public class ChatbotContextService {
                         })
                         .toList();
 
-        // 4. Existing CatalogSnapshotService reuse කරනවා.
+        // 4. Reuse the existing CatalogSnapshotService.
         List<Map<String, Object>> showtimes =
                 upcomingShowtimes
                         .stream()
@@ -233,7 +228,7 @@ public class ChatbotContextService {
                         })
                         .toList();
 
-        // 5. n8n වෙත යවන final context එක සකස් කරනවා.
+        // 5. Build the final context map to send to n8n.
         Map<String, Object> context =
                 new LinkedHashMap<>();
 
@@ -251,11 +246,11 @@ public class ChatbotContextService {
 
         context.put("upcomingShowtimes", showtimes);
 
-        // Read-only reservation statistics ලබාගන්නවා.
+        // Get read-only reservation statistics.
         Map<String, Object> reservationStatistics =
                 reservationStatisticsService.buildSummary();
 
-// AI chatbot context එකට එකතු කරනවා.
+        // Add statistics to the AI chatbot context.
         context.put(
                 "reservationStatistics",
                 reservationStatistics

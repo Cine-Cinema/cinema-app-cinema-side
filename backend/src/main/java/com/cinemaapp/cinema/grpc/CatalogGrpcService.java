@@ -25,9 +25,9 @@ import java.util.Map;
 /**
  * Cinema gRPC server.
  *
- * <p>Fan backend එක ආරම්භ වන විට හෝ සම්පූර්ණ reconciliation සඳහා
- * {@code CatalogService.ListShowtimes} RPC එක හරහා සියලුම showtime snapshots
- * stream කරන read-only gRPC server පන්තියයි. PostgreSQL හෝ Kafka වෙනස් නොකරයි.
+ * <p>Read-only gRPC server that streams all showtime snapshots through the
+ * {@code CatalogService.ListShowtimes} RPC when the Fan backend starts up or
+ * runs a full sync. Does not change PostgreSQL or Kafka.
  */
 @GrpcService
 public class CatalogGrpcService

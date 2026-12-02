@@ -50,15 +50,15 @@ public interface ReservationSeatRepository
     );
 
     /**
-     * Reservation එකක් අවලංගු කරන විට {@code uq_showtime_seat} constraint එක නිදහස් කිරීම සඳහා
-     * එම reservation එකට අදාළ සියලුම active {@code reservation_seat} පේළි මකා දමයි.
+     * Deletes all active {@code reservation_seat} rows for a reservation when it is cancelled,
+     * freeing the {@code uq_showtime_seat} constraint so others can book those seats.
      */
     @Modifying
     @Query("DELETE FROM ReservationSeat rs WHERE rs.id.reservationId = :reservationId")
     void deleteByReservationId(@Param("reservationId") String reservationId);
 
     /**
-     * සම්පූර්ණ වූ showtime එකක් ස්ථිරව මකා දැමීමට පෙර ඊට අදාළ child seat records ඉවත් කරයි.
+     * Deletes child seat records for a finished showtime before the showtime is permanently deleted.
      */
     @Modifying
     @Query("DELETE FROM ReservationSeat rs WHERE rs.showtimeId = :showtimeId")

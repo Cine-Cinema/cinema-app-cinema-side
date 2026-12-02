@@ -7,11 +7,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Cinema Manager AI requests සඳහා
- * simple in-memory rate limiter.
+ * Simple in-memory rate limiter for Cinema Manager AI requests.
  *
- * එක් cinema account එකකට:
- * උපරිම requests 10ක් / තත්පර 60ක්.
+ * Limit per cinema account: up to 10 requests every 60 seconds.
  */
 @Service
 public class ChatbotRateLimiter {
@@ -22,10 +20,10 @@ public class ChatbotRateLimiter {
     // Window duration: 60 seconds.
     private static final long WINDOW_MILLIS = 60_000L;
 
-    // Application Clock එක Spring inject කරනවා.
+    // Application clock injected by Spring.
     private final Clock clock;
 
-    // එක් cinema account එකක request count එක store කරනවා.
+    // Stores the request count for each cinema account.
     private final ConcurrentHashMap<Long, Window> windows =
             new ConcurrentHashMap<>();
 
@@ -34,8 +32,7 @@ public class ChatbotRateLimiter {
     }
 
     /**
-     * Current time අනුව request එකට
-     * අවසර තිබෙනවාද පරීක්ෂා කරයි.
+     * Checks if the request is allowed at the current time.
      */
     public boolean tryAcquire(Long cinemaId) {
 
@@ -50,12 +47,9 @@ public class ChatbotRateLimiter {
     }
 
     /**
-     * Test කිරීමටත් භාවිත කළ හැකි
-     * time-controlled implementation එක.
+     * Time-controlled method that is also easy to test.
      *
-     * Package-private:
-     * මෙම method එක chatbot package එකෙන්
-     * පිටත public API එකක් නොවේ.
+     * Package-private: not part of the public API outside the chatbot package.
      */
     boolean tryAcquireAt(
             Long cinemaId,
@@ -69,12 +63,10 @@ public class ChatbotRateLimiter {
         AtomicBoolean allowed =
                 new AtomicBoolean(false);
 
-        // compute() මඟින් එකම cinemaId එක සඳහා
-        // concurrent updates atomically සිදු කරනවා.
+        // Use compute() so updates for the same cinemaId happen safely at the same time.
         windows.compute(cinemaId, (id, current) -> {
 
-            // පළමු request එක හෝ
-            // previous window එක අවසන් වූ විට.
+            // First request or the previous time window has ended.
             if (current == null ||
                     nowMillis < current.startedAtMillis() ||
                     nowMillis - current.startedAtMillis()
@@ -88,14 +80,13 @@ public class ChatbotRateLimiter {
                 );
             }
 
-            // Limit එකට පැමිණි විට reject කරනවා.
+            // Reject when the limit is reached.
             if (current.count() >= MAX_REQUESTS) {
 
                 return current;
             }
 
-            // තවම limit එකට පැමිණ නැත්නම්
-            // counter එක වැඩි කරනවා.
+            // If still under the limit, increase the counter.
             allowed.set(true);
 
             return new Window(
@@ -108,10 +99,10 @@ public class ChatbotRateLimiter {
     }
 
     /**
-     * Immutable record එකක්.
+     * Read-only window record.
      *
-     * startedAtMillis - Window එක පටන්ගත් වෙලාව.
-     * count - එම window එකේ accepted request ගණන.
+     * startedAtMillis - Time when the window started.
+     * count - Number of accepted requests in this window.
      */
     private record Window(
             long startedAtMillis,

@@ -3,8 +3,8 @@ package com.cinemaapp.cinema.dto;
 import java.time.LocalDateTime;
 
 /**
- * {@code POST /api/movies/{id}/purge} මඟින් archived චිත්‍රපටයක් හා එහි කල් ඉකුත් වූ
- * showtimes ස්ථිරව මකා දැමූ පසු Manager වෙත ලබා දෙන සාරාංශ ප්‍රතිචාර DTO එකයි.
+ * Summary response DTO returned to the manager after permanently deleting an archived movie
+ * and its expired showtimes via {@code POST /api/movies/{id}/purge}.
  */
 public class MoviePurgeResponse {
 

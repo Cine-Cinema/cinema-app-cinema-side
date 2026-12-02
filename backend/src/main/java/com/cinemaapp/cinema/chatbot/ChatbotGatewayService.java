@@ -15,8 +15,8 @@ import java.time.Duration;
 import java.util.Set;
 import java.util.List;
 /**
- * Cinema Spring Boot සිට localhost-only n8n webhook වෙත ආරක්ෂිත HTTP POST ඉල්ලීම්
- * යවන Service පන්තියයි ({@code X-Cine-Chat-Key} secret header භාවිතයෙන්).
+ * Service that sends secure HTTP POST requests from Cinema Spring Boot to the
+ * localhost-only n8n webhook using the {@code X-Cine-Chat-Key} secret header.
  */
 @Service
 public class ChatbotGatewayService {
@@ -29,10 +29,9 @@ public class ChatbotGatewayService {
 
     private static final int MAX_REPLY_LENGTH = 4000;
     /**
-     * React frontend එකට යැවීමට අවසර ඇති navigation actions.
+     * Navigation actions allowed to be sent to the React frontend.
      *
-     * n8n එකෙන් unexpected action එකක් ආවොත්
-     * එය frontend වෙත forward නොකරයි.
+     * If n8n returns an unknown action, it is not sent to the frontend.
      */
     private static final Set<String> ALLOWED_ACTIONS = Set.of(
             "OPEN_DASHBOARD",
@@ -68,7 +67,7 @@ public class ChatbotGatewayService {
     }
 
     /**
-     * History නැති message-only calls සඳහා.
+     * For message-only calls without chat history.
      */
     public ChatbotController.ChatReply ask(
             String message,
@@ -95,14 +94,13 @@ public class ChatbotGatewayService {
                     .header("X-Cine-Chat-Key", webhookSecret)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of(
-                            // Manager දැන් අසන ප්‍රශ්නය.
+                            // Current question from the manager.
                             "message", message,
 
-                            // කලින් conversation messages.
+                            // Previous conversation messages.
                             "history", history,
 
-                            // PostgreSQL වෙතින් ලබාගන්නා
-                            // latest verified information.
+                            // Latest verified information from PostgreSQL.
                             "context",
                             chatbotContextService.buildManagerContext(cinemaId)
                     ))
@@ -140,10 +138,10 @@ public class ChatbotGatewayService {
                     ? (String) intentValue
                     : "unknown";
 
-            // n8n response එකෙන් actionId ලබාගන්නවා.
+            // Read actionId from the n8n response.
             Object actionValue = response.get("actionId");
 
-// අවසර ඇති navigation action එකක් නම් පමණක් පිළිගන්නවා.
+            // Accept only allowed navigation actions.
             String actionId = null;
 
             if (actionValue instanceof String requestedAction

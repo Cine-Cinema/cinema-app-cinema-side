@@ -21,12 +21,12 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.Locale;
 
 /**
- * Fan Backend වෙතින් Kafka {@code reservation.requests} topic එක හරහා එන
- * booking නිර්මාණ ({@code CREATE}) සහ අවලංගු කිරීමේ ({@code CANCEL}) පණිවිඩ හසුරුවයි.
+ * Handles booking create ({@code CREATE}) and cancel ({@code CANCEL}) messages sent from
+ * the Fan backend on the Kafka {@code reservation.requests} topic.
  *
- * <p>Backward compatibility: {@code action} field එක නොමැති පණිවිඩ ස්වයංක්‍රීයව
- * {@code CREATE} ලෙස සලකයි. {@code CANCEL} ක්‍රියාවලිය {@code app.kafka.reservation.kafka-cancellation-enabled=true}
- * කළ විට පමණක් සක්‍රීය වේ.
+ * <p>Backward compatibility: messages without an {@code action} field are treated as
+ * {@code CREATE}. The {@code CANCEL} flow only runs when
+ * {@code app.kafka.reservation.kafka-cancellation-enabled=true}.
  */
 @Component
 public class ReservationKafkaConsumer {
@@ -42,7 +42,7 @@ public class ReservationKafkaConsumer {
     private final JsonMapper jsonMapper;
     private final boolean kafkaCancellationEnabled;
 
-    /** Legacy tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy tests. */
     public ReservationKafkaConsumer(
             ReservationService reservationService,
             ReservationResultProducer resultProducer,
@@ -77,7 +77,7 @@ public class ReservationKafkaConsumer {
     }
 
     /**
-     * {@code reservation.requests} වෙතින් ලැබෙන එක් Kafka පණිවිඩයක් process කරයි.
+     * Processes one Kafka message received from {@code reservation.requests}.
      */
     @KafkaListener(
             topics = "reservation.requests",
@@ -88,7 +88,7 @@ public class ReservationKafkaConsumer {
 
         logger.info("Received a Kafka reservation request");
 
-        // STEP 1: JSON tree එක කියවා CREATE ද CANCEL ද යන්න හඳුනා ගනී
+        // STEP 1: Read the JSON tree to see whether the action is CREATE or CANCEL
         JsonNode root;
         try {
             root = jsonMapper.readTree(message);
@@ -114,7 +114,7 @@ public class ReservationKafkaConsumer {
             throw new IllegalArgumentException("Unsupported reservation action: " + action);
         }
 
-        // STEP 2 (CREATE): පවතින ReservationRequest DTO එකට map කරයි
+        // STEP 2 (CREATE): Map the JSON into the ReservationRequest DTO
         ReservationRequest request;
         try {
             request = jsonMapper.treeToValue(root, ReservationRequest.class);
@@ -126,7 +126,7 @@ public class ReservationKafkaConsumer {
             );
         }
 
-        // STEP 3: PostgreSQL තුළ transaction lock සහිතව reservation process කරයි
+        // STEP 3: Save the reservation in PostgreSQL using a transaction lock
         ReservationResultResponse result =
                 reservationService.processReservation(request);
 
@@ -136,7 +136,7 @@ public class ReservationKafkaConsumer {
                 result.getStatus()
         );
 
-        // STEP 4: Transaction commit වූ පසු reservation.results වෙත තීරණය යවයි
+        // STEP 4: Send the result to reservation.results after the transaction commits
         resultProducer.publishResult(result);
 
         logger.info(

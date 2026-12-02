@@ -1,12 +1,13 @@
 package com.cinemaapp.cinema.kafka;
 
 /**
- * Showtime එකක් database එකෙන් ස්ථිරව මකා දැමූ පසු ({@code DELETE /api/showtimes/{id}} හෝ
- * {@code POST /api/movies/{id}/purge}), transaction commit වීමෙන් අනතුරුව deletion signal
- * (tombstone) එකක් publish කිරීම සඳහා භාවිතා කරන අභ්‍යන්තර Spring Application Event එකකි.
+ * Internal Spring application event used to send a deletion signal (tombstone)
+ * after a showtime is permanently deleted from the database ({@code DELETE /api/showtimes/{id}}
+ * or {@code POST /api/movies/{id}/purge}) and the transaction commits.
  *
- * <p>{@link CatalogRefreshRequestedEvent} මෙන් නොව, මකා දැමූ showtime row එක තවදුරටත් DB හි
- * නොමැති නිසා {@code CatalogSnapshotService.buildSnapshot(showtimeId)} මෙහිදී call නොකරයි.
+ * <p>Unlike {@link CatalogRefreshRequestedEvent}, this does not call
+ * {@code CatalogSnapshotService.buildSnapshot(showtimeId)} because the deleted
+ * showtime row is no longer in the database.
  */
 public record CatalogShowtimeDeletedEvent(
         Long showtimeId

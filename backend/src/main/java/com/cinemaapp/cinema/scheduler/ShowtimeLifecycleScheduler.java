@@ -9,12 +9,12 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * නියමිත කාලාන්තරයකට වරක් (default: සෑම තත්පර 60කට වරක්) ක්‍රියාත්මක වී,
- * ආරම්භ වූ හෝ අවසන් වූ active showtimes ස්වයංක්‍රීයව deactivate කරන Spring Scheduler එකයි.
+ * Spring Scheduler that runs on a fixed timer (default: every 60 seconds) and
+ * automatically turns off active showtimes that have started or finished.
  *
- * <p>Backend restart වූ විට {@code initialDelayString} (default: තත්පර 5) අවසන් වූ වහාම
- * පළමු පරීක්ෂාව ක්‍රියාත්මක වන බැවින්, server නවතා තිබූ කාලයේදී කල් ඉකුත් වූ showtimes ද
- * ස්වයංක්‍රීයව deactivate වේ.
+ * <p>When the backend restarts, the first check runs right after
+ * {@code initialDelayString} (default: 5 seconds), so showtimes that expired while the
+ * server was stopped are also turned off automatically.
  */
 @Component
 public class ShowtimeLifecycleScheduler {
@@ -29,12 +29,12 @@ public class ShowtimeLifecycleScheduler {
     }
 
     /**
-     * කාලය ඉකුත් වූ active showtimes සොයා එකින් එක ආරක්ෂිතව deactivate කරයි.
+     * Finds expired active showtimes and safely turns each one off.
      *
-     * <p>එක් showtime එකක දෝෂයක් ඇති වුවද catch කර log කරන බැවින් අනෙක් showtimes
-     * හෝ සම්පූර්ණ Spring Boot application එක බිඳ වැටෙන්නේ නැත.
+     * <p>If one showtime fails, the error is caught and logged so other showtimes
+     * and the rest of the Spring Boot application keep running.
      *
-     * @return මෙම වාරයේදී සාර්ථකව deactivate කළ showtimes ගණන
+     * @return number of showtimes turned off in this run
      */
     @Scheduled(
             fixedDelayString = "${app.showtime.lifecycle-check-interval-ms:60000}",
@@ -60,7 +60,7 @@ public class ShowtimeLifecycleScheduler {
                     deactivatedCount++;
                 }
             } catch (Exception exception) {
-                // එක් showtime එකක් අසාර්ථක වුවත් අනෙක් showtimes දිගටම process කරයි
+                // Keep processing the rest even if one showtime fails
                 logger.error(
                         "Failed to automatically deactivate expired showtime id={}",
                         showtimeId,

@@ -14,8 +14,8 @@ import java.util.Locale;
 /**
  * Service responsible for reading and updating the authenticated cinema's profile details.
  *
- * <p>JWT වලින් ලැබෙන {@code cinemaId} අනුව සිනමා ශාලා profile කියවීම හා
- * transaction එකක් තුළ email collision පරීක්ෂා කර update කිරීම සිදු කරයි.
+ * <p>Reads the cinema profile using {@code cinemaId} from the JWT and checks for
+ * duplicate emails inside a transaction when updating.
  */
 @Service
 public class CinemaProfileService {

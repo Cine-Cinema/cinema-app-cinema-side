@@ -5,11 +5,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * Spring Scheduling ({@code @Scheduled}) සක්‍රීය කරන Configuration පන්තියයි.
+ * Configuration class that turns on Spring Scheduling ({@code @Scheduled}).
  *
- * <p>{@link ConditionalOnProperty} මඟින් {@code app.scheduling.enabled=false} ලෙස සැකසූ විට
- * (උදාහරණයක් ලෙස isolated tests වලදී) background schedulers අක්‍රීය කිරීමට ඉඩ සලසයි.
- * Default ලෙස ({@code matchIfMissing = true}) scheduling සක්‍රීය වේ.
+ * <p>Uses {@link ConditionalOnProperty} so background schedulers can be turned off
+ * (for example, in isolated tests) by setting {@code app.scheduling.enabled=false}.
+ * Scheduling is enabled by default ({@code matchIfMissing = true}).
  */
 @Configuration
 @EnableScheduling

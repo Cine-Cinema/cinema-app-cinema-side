@@ -6,11 +6,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
 /**
- * {@code reservation_seat} වගුවේ වෙන් කළ තනි ආසනයක් නිරූපණය කරන JPA Entity එකයි.
+ * JPA entity for one booked seat in the {@code reservation_seat} table.
  *
- * <p>PostgreSQL {@code uq_showtime_seat (showtime_id, seat_number)} constraint එක මඟින්
- * එකම showtime එකක එකම ආසනය දෙදෙනෙකුට book වීම DB මට්ටමින් වළක්වයි.
- * Booking අවලංගු කළ විට මෙහි පේළි මකා {@code ReservationSeatHistory} වෙත ගෙන යයි.
+ * <p>The PostgreSQL {@code uq_showtime_seat (showtime_id, seat_number)} constraint prevents
+ * two people from booking the same seat for the same showtime. When a booking is cancelled,
+ * its rows are deleted here and moved to {@code ReservationSeatHistory}.
  */
 @Entity
 @Table(name = "reservation_seat")

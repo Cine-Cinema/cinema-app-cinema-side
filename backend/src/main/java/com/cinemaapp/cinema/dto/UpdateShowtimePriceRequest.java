@@ -7,11 +7,11 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 /**
- * {@code PATCH /api/showtimes/{id}/price} මඟින් showtime එකක ticket මිල
- * පමණක් ආරක්ෂිතව යාවත්කාලීන කිරීමට භාවිතා කරන Request DTO එකයි.
+ * Request DTO used to safely update only the ticket price of a showtime via
+ * {@code PATCH /api/showtimes/{id}/price}.
  *
- * <p>දැනටමත් bookings ඇති future showtime එකක මිල වෙනස් කළද, පැරණි
- * {@code Reservation.totalAmount} අගයන් වෙනස් නොවේ.
+ * <p>Even if a future showtime already has bookings, changing the price here does not
+ * change the {@code Reservation.totalAmount} on older bookings.
  */
 public class UpdateShowtimePriceRequest {
 

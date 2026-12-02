@@ -40,7 +40,7 @@ public class ShowtimeController {
     private final ShowtimeService showtimeService;
     private final CatalogCleanupService catalogCleanupService;
 
-    /** Legacy MVC tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy MVC tests. */
     public ShowtimeController(ShowtimeService showtimeService) {
         this(showtimeService, null);
     }
@@ -160,11 +160,11 @@ public class ShowtimeController {
     }
 
     /**
-     * Future showtime එකක ticket මිල පමණක් ආරක්ෂිතව වෙනස් කරයි ({@code PATCH}).
+     * Safely updates only the ticket price of a future showtime ({@code PATCH}).
      *
-     * @param id      showtime ID එක
-     * @param request වලංගු නව ticket මිල අඩංගු payload එක
-     * @return HTTP 200 OK සමඟ යාවත්කාලීන වූ {@link ShowtimeResponse}
+     * @param id      showtime ID
+     * @param request payload with the valid new ticket price
+     * @return HTTP 200 OK with the updated {@link ShowtimeResponse}
      */
     @PatchMapping("/{id}/price")
     public ResponseEntity<ShowtimeResponse> updateShowtimePrice(
@@ -195,10 +195,10 @@ public class ShowtimeController {
     }
 
     /**
-     * සම්පූර්ණ වූ සහ unsettled bookings නොමැති showtime එකක් ස්ථිරව මකා දමයි
-     * (historical payment/booking දත්ත {@code reservation_archive} හි සුරකී).
+     * Permanently deletes a finished showtime that has no unpaid bookings
+     * (saves payment and booking history in {@code reservation_archive}).
      *
-     * @param id showtime ID එක
+     * @param id showtime ID
      * @return HTTP 204 No Content
      */
     @DeleteMapping("/{id}")

@@ -16,10 +16,10 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
 
 /**
- * Kafka catalog snapshot ප්‍රකාශනය (publishing) පරීක්ෂා කිරීම සඳහා ඇති
- * Development-පමණක් ({@code @Profile("dev")}) REST controller එකයි.
+ * Development-only ({@code @Profile("dev")}) REST controller for testing
+ * Kafka catalog snapshot publishing.
  *
- * <p>මෙම endpoints වෙත ප්‍රවේශ වීමට Cinema Manager JWT token එකක් අවශ්‍ය වේ.
+ * <p>A Cinema Manager JWT token is required to call these endpoints.
  */
 @Profile("dev")
 @RestController

@@ -20,11 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Kafka integration සමඟ හෝ ඊට පෙර reservation සැකසීම සහ customer cancellation
- * දේශීයව පරීක්ෂා කිරීමට ඇති Development-පමණක් ({@code @Profile("dev")}) REST controller එකයි.
+ * Development-only ({@code @Profile("dev")}) REST controller for testing
+ * reservation processing and customer cancellation locally, with or without Kafka.
  *
- * <p>Active "dev" profile නොමැති නම් අක්‍රිය වේ; authenticated Cinema Manager JWT එකක් අවශ්‍ය වේ.
- * සැබෑ නිෂ්පාදන ගමනේදී Fan පාරිභෝගිකයන් මෙම endpoint කෙලින්ම call නොකරයි (Kafka හරහා එයි).
+ * <p>Disabled unless the "dev" profile is active; requires a valid Cinema Manager JWT.
+ * In production, Fan customers never call this endpoint directly (requests come through Kafka).
  */
 @Profile("dev")
 @RestController
@@ -54,8 +54,8 @@ public class ReservationDevController {
     }
 
     /**
-     * Dev පරීක්ෂණ සඳහා Fan customer cancellation logic (ownership validation + seat release)
-     * කෙළින්ම පරීක්ෂා කිරීමට භාවිතා කරයි.
+     * Used in dev testing to directly test Fan customer cancellation logic
+     * (owner check and seat release).
      */
     @PostMapping("/{reservationId}/cancel")
     public ResponseEntity<ReservationCancellationResult> cancelCustomerReservation(

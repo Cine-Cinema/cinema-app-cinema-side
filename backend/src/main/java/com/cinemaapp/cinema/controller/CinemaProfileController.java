@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Protected REST controller for reading and updating the logged-in cinema's profile.
  *
- * <p>JWT token එකේ ඇති {@link AuthenticationPrincipal} ({@code cinemaId}) මඟින්
- * පමණක් ගිණුම හඳුනාගන්නා බැවින් වෙනත් ගිණුමක තොරතුරු බැලීමට හෝ වෙනස් කිරීමට නොහැක.
+ * <p>Because it identifies the account only from the {@link AuthenticationPrincipal}
+ * ({@code cinemaId}) inside the JWT token, users cannot view or change another account.
  */
 @RestController
 @RequestMapping("/api/cinema/profile")

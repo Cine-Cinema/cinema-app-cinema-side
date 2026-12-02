@@ -44,14 +44,14 @@ import java.util.Set;
 
 
 /**
- * Customer reservation ඉල්ලීම් validate කර PostgreSQL හි ආරක්ෂිතව සුරකින Service පන්තියයි.
+ * Service that validates customer reservation requests and saves them safely in PostgreSQL.
  *
- * <p>ප්‍රධාන වගකීම්:
+ * <p>Main responsibilities:
  * <ul>
- *   <li>Authoritative මිල ගණනය ({@code showtime.price * seatCount}) සහ optional stale-price පරීක්ෂාව.</li>
- *   <li>{@code findByIdForUpdate(showtimeId)} pessimistic write lock මඟින් double-booking වැළැක්වීම.</li>
- *   <li>එකම {@code reservationId} නැවත පැමිණියහොත් idempotent ප්‍රතිචාර දීම.</li>
- *   <li>Transaction commit වූ පසු {@code CatalogRefreshRequestedEvent} publish කිරීම.</li>
+ *   <li>Calculates the official price ({@code showtime.price * seatCount}) and checks for old prices.</li>
+ *   <li>Uses {@code findByIdForUpdate(showtimeId)} pessimistic write lock to prevent double booking.</li>
+ *   <li>Returns the same result safely if the same {@code reservationId} arrives again.</li>
+ *   <li>Publishes {@code CatalogRefreshRequestedEvent} after the transaction commits.</li>
  * </ul>
  */
 @Service
@@ -70,7 +70,7 @@ public class ReservationService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Unit tests සඳහා backward-compatible 5-arg constructor (default Asia/Colombo clock භාවිතා කරයි). */
+    /** Backward-compatible 5-arg constructor for unit tests (uses the default Asia/Colombo clock). */
     public ReservationService(
             ReservationRepository reservationRepository,
             ReservationSeatRepository reservationSeatRepository,
@@ -89,7 +89,7 @@ public class ReservationService {
         );
     }
 
-    /** Unit tests සඳහා backward-compatible 6-arg constructor (Clock සමඟ). */
+    /** Backward-compatible 6-arg constructor for unit tests (with Clock). */
     public ReservationService(
             ReservationRepository reservationRepository,
             ReservationSeatRepository reservationSeatRepository,
@@ -198,8 +198,8 @@ public class ReservationService {
             }
         }
 
-        // 6. Booking වලංගු නීතිය: active && currentTime < showtimeStart.
-        // Scheduler එක තවම run නොවී තිබුණද ආරම්භ වූ showtimes එවේලේම ප්‍රතික්ෂේප කරයි.
+        // 6. Booking rule: active && currentTime < showtimeStart.
+        // Rejects started showtimes right away even if the scheduler has not run yet.
         LocalDateTime showtimeStart = LocalDateTime.of(
                 showtime.getShowDate(),
                 showtime.getShowTime()
@@ -253,8 +253,8 @@ public class ReservationService {
             }
         }
 
-        // 10.5. Stale price protection: Fan backend විසින් expectedPrice එවා ඇත්නම්,
-        // Cinema authoritative මිල සමඟ සසඳා වෙනස් වී ඇත්නම් customer ට වැඩි/වෙනස් මිලක් අය කිරීමෙන් වළකින්න.
+        // 10.5. Old-price check: if the Fan backend sent expectedPrice, compare it with Cinema's
+        // official price so the customer is not charged a different price after a price update.
         if (request.getExpectedPrice() != null
                 && showtime.getPrice().compareTo(request.getExpectedPrice()) != 0) {
             return rejectAndSave(

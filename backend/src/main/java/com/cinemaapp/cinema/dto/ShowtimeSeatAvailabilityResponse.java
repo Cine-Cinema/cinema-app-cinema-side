@@ -5,8 +5,8 @@ import com.cinemaapp.cinema.enums.ShowtimeLifecycleStatus;
 import java.util.List;
 
 /**
- * {@code GET /api/showtimes/{id}/seats} මඟින් showtime එකක ආසන ධාරිතාව, row layout,
- * වෙන් කළ ආසන, ඉතිරි ආසන, සහ booking/lifecycle තත්ත්වය ලබාදෙන Response DTO එකයි.
+ * Response DTO returned by {@code GET /api/showtimes/{id}/seats} with seat capacity,
+ * row layout, booked seats, free seats, and booking/lifecycle status.
  */
 public class ShowtimeSeatAvailabilityResponse {
 
@@ -53,7 +53,7 @@ public class ShowtimeSeatAvailabilityResponse {
         this.showtimeId = showtimeId;
         this.totalSeats = totalSeats;
         this.seatsPerRow = seatsPerRow;
-        // Defensive immutable copy: caller හට list එක වෙනස් කිරීමට ඉඩ නොදේ
+        // Make a read-only copy so callers cannot change this list
         this.reservedSeats = List.copyOf(reservedSeats);
         this.availableSeats = availableSeats;
         this.active = active;

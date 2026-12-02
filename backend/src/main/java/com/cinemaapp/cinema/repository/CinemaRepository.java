@@ -7,10 +7,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 
 /**
- * {@link Cinema} ගිණුම් දත්ත (PostgreSQL {@code cinema} වගුව) සඳහා Spring Data JPA repository එකයි.
+ * Spring Data JPA repository for {@link Cinema} accounts (PostgreSQL {@code cinema} table).
  *
- * <p>Standard CRUD ක්‍රම ({@code save}, {@code findById}, {@code count} ආදිය) සහ
- * login/registration සඳහා ඊමේල් මත පදනම් වූ derived queries මෙහි අඩංගු වේ.
+ * <p>Includes standard CRUD methods ({@code save}, {@code findById}, {@code count}, etc.)
+ * and email lookup queries for login and registration.
  */
 public interface CinemaRepository extends JpaRepository<Cinema, Long> {
 

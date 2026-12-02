@@ -50,10 +50,12 @@ public interface ReservationRepository
     List<Reservation> findByShowtimeIdAndStatusOrderByCreatedAtDesc(
             Long showtimeId,
             ReservationStatus status
-    );/**
-     * නිශ්චිත status එකක තිබෙන reservation ගණන ලබාගනී.
+    );
+
+    /**
+     * Counts reservations that have the given status.
      *
-     * උදාහරණ:
+     * Example:
      * CONFIRMED = 12
      * PAID = 8
      */
@@ -61,8 +63,7 @@ public interface ReservationRepository
 
 
     /**
-     * ලබාදුන් කාල පරාසය තුළ create වූ
-     * reservations ගණන ලබාගනී.
+     * Counts reservations created within the given time range.
      *
      * start inclusive.
      * end exclusive.
@@ -74,8 +75,7 @@ public interface ReservationRepository
 
 
     /**
-     * කාල පරාසයක් තුළ create වූ reservations අතර
-     * නිශ්චිත current status එකක ඇති ගණන ලබාගනී.
+     * Counts reservations created within a time range that currently have the given status.
      */
     long countByStatusAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
             ReservationStatus status,
@@ -85,8 +85,7 @@ public interface ReservationRepository
 
 
     /**
-     * නිශ්චිත කාල පරාසයකදී cancel වූ
-     * reservations ගණන ලබාගනී.
+     * Counts reservations cancelled within the given time range.
      */
     long countByStatusAndCancelledAtGreaterThanEqualAndCancelledAtLessThan(
             ReservationStatus status,
@@ -118,8 +117,8 @@ public interface ReservationRepository
     List<Reservation> findByShowtimeId(Long showtimeId);
 
     /**
-     * සම්පූර්ණ වූ showtime එකක history {@code reservation_archive} වෙත copy කළ පසු,
-     * source {@code reservation} rows මකා දමයි.
+     * Deletes original {@code reservation} rows for a finished showtime after copying its
+     * history into {@code reservation_archive}.
      */
     @Modifying
     @Query("DELETE FROM Reservation r WHERE r.showtimeId = :showtimeId")

@@ -17,8 +17,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * සම්පූර්ණ showtime catalog snapshots සහ (සක්‍රීය කළ විට) deletion tombstones
- * Kafka {@code cinema.catalog} topic එකට publish කරන Producer පන්තියයි.
+ * Kafka producer that publishes full showtime catalog snapshots and (when enabled)
+ * deletion tombstones to the {@code cinema.catalog} topic.
  */
 @Component
 public class CatalogKafkaProducer {
@@ -32,7 +32,7 @@ public class CatalogKafkaProducer {
     private final boolean deletionTombstoneEnabled;
     private final long sendTimeoutSeconds;
 
-    /** Legacy unit tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy unit tests. */
     public CatalogKafkaProducer(
             KafkaTemplate<String, String> kafkaTemplate,
             JsonMapper jsonMapper,
@@ -114,11 +114,11 @@ public class CatalogKafkaProducer {
     }
 
     /**
-     * Showtime එකක් database එකෙන් ස්ථිරව මකා දැමූ විට Kafka tombstone ({@code Key=showtimeId, Value=null})
-     * පණිවිඩයක් publish කරයි.
+     * Publishes a Kafka tombstone ({@code Key=showtimeId, Value=null}) when a showtime
+     * is permanently deleted from the database.
      *
-     * <p>ආරක්ෂක කොන්ත්‍රාත්තුව: {@code app.kafka.catalog.deletion-tombstone-enabled=false} නම්,
-     * JSON-only Fan consumer බිඳ වැටීම වැළැක්වීමට null payload නොයවා ආරක්ෂිතව skip කරයි.
+     * <p>Safety rule: if {@code app.kafka.catalog.deletion-tombstone-enabled=false},
+     * safely skips sending a null message so a JSON-only Fan consumer does not crash.
      */
     public boolean publishDeletionTombstone(Long showtimeId) {
         if (showtimeId == null || showtimeId <= 0) {

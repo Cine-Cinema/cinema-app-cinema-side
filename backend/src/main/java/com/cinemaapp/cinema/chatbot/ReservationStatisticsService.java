@@ -15,11 +15,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Cinema Manager chatbot සඳහා
- * reservation statistics සකස් කරන read-only service එක.
+ * Read-only service that builds reservation statistics for the Cinema Manager chatbot.
  *
- * Customerගේ පෞද්ගලික තොරතුරු AI වෙත නොයවා,
- * aggregate booking counts පමණක් ලබාදෙයි.
+ * Returns only total booking counts without sending any personal customer details to the AI.
  */
 @Service
 public class ReservationStatisticsService {
@@ -39,37 +37,33 @@ public class ReservationStatisticsService {
     }
 
     /**
-     * Current reservation table එකෙන් summary එකක් සකසයි.
+     * Builds a summary from the current reservation table.
      *
-     * මෙම method එක database write operations සිදු නොකරයි.
+     * This method never writes anything to the database.
      */
     @Transactional(readOnly = true)
     public Map<String, Object> buildSummary() {
 
-        // 1. Cinema එකේ official timezone එකෙන්
-        // අද දිනය ලබාගන්නවා.
+        // 1. Get today's date in the cinema's official time zone.
         LocalDate today = LocalDate.now(clock);
 
-        // 2. අද දවසේ ආරම්භය.
+        // 2. Start of today.
         LocalDateTime start =
                 today.atStartOfDay();
 
-        // 3. හෙට දවසේ ආරම්භය.
-        // මේක අද දවසේ exclusive upper boundary එක.
+        // 3. Start of tomorrow (exclusive end of today).
         LocalDateTime end =
                 today.plusDays(1).atStartOfDay();
 
-        // 4. සියලු reservations සඳහා
-        // current status counts.
+        // 4. Current status counts for all reservations.
         Map<String, Long> overallByStatus =
                 new LinkedHashMap<>();
 
-        // 5. අද create කළ reservations සඳහා
-        // current status counts.
+        // 5. Current status counts for reservations created today.
         Map<String, Long> todayByStatus =
                 new LinkedHashMap<>();
 
-        // 6. Enum එකේ සියලු statuses හරහා iterate කරනවා.
+        // 6. Loop through every status in the enum.
         for (ReservationStatus status :
                 ReservationStatus.values()) {
 
@@ -109,8 +103,7 @@ public class ReservationStatisticsService {
                                 end
                         );
 
-        // 9. අද cancel කළ bookings.
-        // මෙය createdAt වෙනුවට cancelledAt භාවිත කරයි.
+        // 9. Bookings cancelled today (uses cancelledAt instead of createdAt).
         long cancelledToday =
                 reservationRepository
                         .countByStatusAndCancelledAtGreaterThanEqualAndCancelledAtLessThan(

@@ -23,10 +23,10 @@ const navItems = [
 const pageByPath = Object.fromEntries(navItems.map((item) => [item.path, item]));
 
 /**
- * Chatbot එකේ ආරම්භක message එක.
+ * First greeting message shown by the chatbot.
  *
- * isGreeting = true නිසා මෙම message එක
- * AI conversation history එකට යවන්නේ නැහැ.
+ * Because isGreeting is true, this message is not sent
+ * in the AI conversation history.
  */
 const INITIAL_ASSISTANT_MESSAGE = {
   role: 'assistant',
@@ -46,11 +46,11 @@ export default function Layout({
   const [userOpen, setUserOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   /**
- * Chat history Layout එකේ තබනවා.
- *
- * Chatbot modal එක close කළත්
- * Layout mounted නිසා messages පවතිනවා.
- */
+   * Keep chat history inside Layout.
+   *
+   * Even if the chatbot modal is closed, the messages stay
+   * because Layout remains mounted.
+   */
 const [assistantMessages, setAssistantMessages] = useState(
   () => [{ ...INITIAL_ASSISTANT_MESSAGE }]
 );
@@ -341,7 +341,7 @@ const [assistantMessages, setAssistantMessages] = useState(
 
   <AssistantSeamModal
 
-  // Modal close කිරීම.
+  // Close the modal.
   onClose={() => setAssistantOpen(false)}
 
   // Backend AI request function.
@@ -350,10 +350,10 @@ const [assistantMessages, setAssistantMessages] = useState(
   // Previous conversation messages.
   messages={assistantMessages}
 
-  // Messages update කරන function එක.
+  // Function to update messages.
   setMessages={setAssistantMessages}
 
-  // New Chat button එකට අදාළ function එක.
+  // Function for the New Chat button.
   onNewChat={() => {
     setAssistantMessages([
       { ...INITIAL_ASSISTANT_MESSAGE }

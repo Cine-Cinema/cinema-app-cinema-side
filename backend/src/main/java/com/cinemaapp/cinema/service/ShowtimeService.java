@@ -28,17 +28,16 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Showtime කාලසටහන්ගත කිරීම, යාවත්කාලීන කිරීම, active තත්ත්වය, lifecycle ගණනය,
- * සහ ආසන availability කළමනාකරණය කරන Service පන්තියයි.
+ * Service that handles showtime scheduling, updates, active status, lifecycle status,
+ * and seat availability.
  *
- * <p>මෙම සිනමා ශාලාවේ ඇත්තේ තනි තිරයක් (single hall) බැවින් කිසිදු showtime දෙකක්
- * කාලයෙන් overlap නොවිය යුතුය. සියලුම වත්මන් වේලා සැසඳීම් {@code Asia/Colombo} කලාපයේ
- * {@link Clock} මඟින් සිදු කෙරේ.
+ * <p>Because this cinema has only one hall, no two showtimes may overlap in time.
+ * All current-time checks use the {@code Asia/Colombo} {@link Clock}.
  */
 @Service
 public class ShowtimeService {
 
-    /** සිනමා ශාලාවේ වේලා කලාපය (Asia/Colombo). */
+    /** Cinema time zone (Asia/Colombo). */
     private static final ZoneId CINEMA_TIME_ZONE = TimeConfig.CINEMA_TIME_ZONE;
 
     private final ShowtimeRepository showtimeRepository;
@@ -46,7 +45,7 @@ public class ShowtimeService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Unit tests සඳහා backward-compatible constructor (default Asia/Colombo clock භාවිතා කරයි). */
+    /** Backward-compatible constructor for unit tests (uses the default Asia/Colombo clock). */
     public ShowtimeService(
             ShowtimeRepository showtimeRepository,
             MovieRepository movieRepository,
@@ -60,7 +59,7 @@ public class ShowtimeService {
         );
     }
 
-    /** Spring විසින් {@link Clock} bean එක සමඟ dependencies inject කරන ප්‍රධාන constructor එක. */
+    /** Main constructor where Spring injects dependencies along with the {@link Clock} bean. */
     @Autowired
     public ShowtimeService(
             ShowtimeRepository showtimeRepository,
@@ -295,11 +294,11 @@ public class ShowtimeService {
     }
 
     /**
-     * Showtime එකේ start/end වේලාව සහ වත්මන් Colombo වේලාව අනුව
-     * {@link ShowtimeLifecycleStatus} ගණනය කරයි.
+     * Calculates {@link ShowtimeLifecycleStatus} from the showtime's start/end times
+     * and the current Colombo time.
      *
-     * <p>මධ්‍යම රාත්‍රිය පසු කර අවසන් වන screenings සඳහාද {@code startDateTime.plusMinutes(duration)}
-     * නිවැරදි ඊළඟ දිනයේ end වේලාව සාදයි.
+     * <p>For shows that end after midnight, {@code startDateTime.plusMinutes(duration)}
+     * gives the correct end time on the next day.
      */
     public ShowtimeLifecycleStatus computeLifecycleStatus(
             Showtime showtime,
@@ -317,7 +316,7 @@ public class ShowtimeService {
         if (now.isBefore(startDateTime)) {
             return ShowtimeLifecycleStatus.UPCOMING;
         }
-        // Half-open interval [start, end): end වේලාවේදී COMPLETED ලෙස සැලකේ (back-to-back showtime rule හා ගැළපේ)
+        // Half-open range [start, end): counts as COMPLETED right at end time (matches back-to-back showtimes)
         if (!now.isBefore(endDateTime)) {
             return ShowtimeLifecycleStatus.COMPLETED;
         }
@@ -325,7 +324,7 @@ public class ShowtimeService {
     }
 
     /**
-     * Showtime එකක් දැනට booking සඳහා විවෘතදැයි පරීක්ෂා කරයි:
+     * Checks whether a showtime is currently open for booking:
      * {@code active && !movie.archived && currentTime < showtimeStart}.
      */
     public boolean isBookable(Showtime showtime, Movie movie, LocalDateTime now) {
@@ -344,8 +343,8 @@ public class ShowtimeService {
     }
 
     /**
-     * {@link Movie} තොරතුරු භාවිතයෙන් {@code endDate}, {@code endTime}, {@code lifecycleStatus},
-     * සහ {@code bookable} සහිත {@link ShowtimeResponse} ගොඩනඟයි.
+     * Builds a {@link ShowtimeResponse} with {@code endDate}, {@code endTime},
+     * {@code lifecycleStatus}, and {@code bookable} using {@link Movie} details.
      */
     private ShowtimeResponse toResponse(
             Showtime showtime,
@@ -539,7 +538,7 @@ public class ShowtimeService {
         Showtime updatedShowtime =
                 showtimeRepository.saveAndFlush(showtime);
 
-        // DB flush සාර්ථක වූ පසු AFTER_COMMIT catalog refresh event එක publish කරයි
+        // Publish AFTER_COMMIT catalog refresh event once DB flush succeeds
         eventPublisher.publishEvent(
                 new CatalogRefreshRequestedEvent(updatedShowtime.getId())
         );
@@ -622,21 +621,21 @@ public class ShowtimeService {
     }
 
     /**
-     * Future showtime එකක ticket මිල යාවත්කාලීන කරයි (reservations පැවතුණද ඉඩ දේ).
+     * Updates the ticket price of a future showtime (allowed even when bookings exist).
      *
-     * <p>වැදගත් ව්‍යාපාරික නීති:
+     * <p>Important business rules:
      * <ul>
-     *   <li>දැනටමත් CONFIRMED හෝ PAID වූ පැරණි reservations වල {@code totalAmount} කිසිවිටෙකත්
-     *       නැවත ගණනය නොකරයි (ඒවායේ මුල් මුදල එලෙසම පවතී).</li>
-     *   <li>{@code findByIdForUpdate(id)} pessimistic lock ලබාගන්නා බැවින් සමගාමී reservation
-     *       transactions සමඟ race conditions ඇති නොවේ.</li>
-     *   <li>දැනටමත් ආරම්භ වූ හෝ අවසන් වූ showtimes වල මිල වෙනස් කිරීම ප්‍රතික්ෂේප කරයි.</li>
-     *   <li>සාර්ථක වූ පසු {@code CatalogRefreshRequestedEvent} මඟින් Kafka catalog මිල යාවත්කාලීන කරයි.</li>
+     *   <li>Never recalculates {@code totalAmount} on older CONFIRMED or PAID reservations
+     *       (their original amount stays unchanged).</li>
+     *   <li>Uses {@code findByIdForUpdate(id)} pessimistic lock so concurrent bookings do not
+     *       cause race conditions.</li>
+     *   <li>Rejects price changes for showtimes that have already started or ended.</li>
+     *   <li>Updates the Kafka catalog price via {@code CatalogRefreshRequestedEvent} on success.</li>
      * </ul>
      *
-     * @param id       showtime ID එක
-     * @param newPrice නව ධන ticket මිල ({@code BigDecimal}, > 0)
-     * @return යාවත්කාලීන වූ {@link ShowtimeResponse}
+     * @param id       showtime ID
+     * @param newPrice new positive ticket price ({@code BigDecimal}, > 0)
+     * @return updated {@link ShowtimeResponse}
      */
     @Transactional
     public ShowtimeResponse updateShowtimePrice(
@@ -650,13 +649,13 @@ public class ShowtimeService {
             );
         }
 
-        // 1. සමගාමී booking/price races වැළැක්වීමට showtime row එක write lock කරයි
+        // 1. Write-lock the showtime row to prevent booking and price updates at the same time
         Showtime showtime = showtimeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Showtime not found with id: " + id
                 ));
 
-        // 2. ආරම්භ වූ හෝ අවසන් වූ showtimes සඳහා මිල වෙනස් කිරීමට ඉඩ නොදේ
+        // 2. Do not allow price changes for showtimes that have already started or ended
         LocalDateTime startDateTime = LocalDateTime.of(
                 showtime.getShowDate(),
                 showtime.getShowTime()
@@ -668,16 +667,16 @@ public class ShowtimeService {
             );
         }
 
-        // 3. මිල වෙනස් වී නොමැති නම් අනවශ්‍ය DB update සහ Kafka message යැවීමෙන් වළකින්න
+        // 3. Skip unnecessary DB updates and Kafka messages if the price did not change
         if (showtime.getPrice().compareTo(newPrice) == 0) {
             return toResponse(showtime);
         }
 
-        // 4. Authoritative showtime මිල පමණක් යාවත්කාලීන කරයි (පැරණි reservations වෙනස් නොකරයි)
+        // 4. Update only the official showtime price (older reservations are not touched)
         showtime.setPrice(newPrice);
         Showtime updatedShowtime = showtimeRepository.saveAndFlush(showtime);
 
-        // 5. Transaction commit වූ පසු Fan side cache එකට නව මිල Kafka හරහා යවයි
+        // 5. Send the new price to the Fan cache via Kafka after the transaction commits
         eventPublisher.publishEvent(
                 new CatalogRefreshRequestedEvent(updatedShowtime.getId())
         );

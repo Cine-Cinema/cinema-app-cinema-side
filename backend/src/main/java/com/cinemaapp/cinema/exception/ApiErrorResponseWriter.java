@@ -12,11 +12,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Servlet filters (උදා: {@code JwtAuthenticationFilter}) සහ Spring Security handlers
- * තුළදී ඇතිවන 401/403 දෝෂ JSON {@link ApiErrorResponse} ලෙස HTTP ප්‍රතිචාරයට ලියන utility class එකයි.
+ * Helper class that writes 401/403 errors from servlet filters (such as {@code JwtAuthenticationFilter})
+ * and Spring Security handlers to the HTTP response as JSON {@link ApiErrorResponse}.
  *
- * <p>{@link GlobalExceptionHandler} වෙත ළඟා වීමට පෙර Security filter chain එකේදී දෝෂ
- * සිදුවන නිසා මෙම වෙනම writer එක අවශ්‍ය වේ.
+ * <p>Needed because errors in the Security filter chain happen before reaching
+ * {@link GlobalExceptionHandler}.
  */
 @Component
 public class ApiErrorResponseWriter {

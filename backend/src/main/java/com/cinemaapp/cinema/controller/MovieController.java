@@ -25,7 +25,7 @@ public class MovieController {
     private final MovieService movieService;
     private final CatalogCleanupService catalogCleanupService;
 
-    /** Legacy MVC tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy MVC tests. */
     public MovieController(MovieService movieService) {
         this(movieService, null);
     }
@@ -99,7 +99,7 @@ public class MovieController {
     }
 
     /**
-     * චිත්‍රපටයක් archive හෝ unarchive කරයි ({@code PATCH /api/movies/{id}/archive}).
+     * Archives or unarchives a movie ({@code PATCH /api/movies/{id}/archive}).
      */
     @PatchMapping("/{id}/archive")
     public ResponseEntity<MovieResponse> archiveMovie(
@@ -112,8 +112,8 @@ public class MovieController {
     }
 
     /**
-     * Archived චිත්‍රපටයක් සහ එහි eligible completed showtimes/posters ආරක්ෂිතව
-     * ස්ථිරව purge කරයි (payment/booking history {@code reservation_archive} හි සුරකී).
+     * Safely and permanently purges an archived movie along with its finished showtimes
+     * and poster (keeps payment and booking history in {@code reservation_archive}).
      */
     @PostMapping("/{id}/purge")
     public ResponseEntity<MoviePurgeResponse> purgeMovie(@PathVariable Long id) {

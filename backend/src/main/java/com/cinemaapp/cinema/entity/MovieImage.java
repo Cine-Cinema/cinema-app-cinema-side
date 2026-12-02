@@ -10,10 +10,10 @@ import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 /**
- * {@code movie_image} වගුවේ චිත්‍රපට poster රූප {@code BYTEA} binary දත්ත ලෙස ගබඩා කරන JPA Entity එකයි.
+ * JPA entity that stores movie poster images as {@code BYTEA} binary data in the {@code movie_image} table.
  *
- * <p>Poster bytes වෙනම වගුවක තබා ඇති බැවින් සාමාන්‍ය {@code movie} queries වලදී
- * විශාල binary payloads database එකෙන් ඇදී ඒම වැළකේ (1-to-1 shared primary key).
+ * <p>Keeping poster bytes in a separate table stops normal {@code movie} queries from loading
+ * large image files (1-to-1 shared primary key).
  */
 @Entity
 @Table(name = "movie_image")
