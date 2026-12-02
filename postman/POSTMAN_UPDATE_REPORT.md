@@ -1,6 +1,6 @@
 # 📋 Cine Cinema — Postman Synchronization & Update Report
 
-> **Update Date:** 2026-12-01  
+> **Update Date:** 2026-12-01 (Latest follow-up sync: 2026-12-02 — see Section M)  
 > **Scope:** Cinema-Side Spring Boot Backend (`server.port=8082`, gRPC `port=9090`, n8n Gateway `port=5678`)  
 > **Verification Mode:** Offline source-code audit & static JSON/schema/variable validation (`NOT LIVE VERIFIED` — no live requests executed against running services per safety instructions).
 
@@ -234,7 +234,7 @@ Updated `postman/Cine_Cinema_Local.postman_environment.json` (preserving environ
 
 ---
 
-## L. Exact Files Changed / Created
+## L. Exact Files Changed / Created (2026-12-01)
 
 - **Updated:** `postman/Cine_Cinema_Complete_API_Tests.postman_collection.json`
 - **Updated:** `postman/Cine_Cinema_Local.postman_environment.json`
@@ -243,4 +243,39 @@ Updated `postman/Cine_Cinema_Local.postman_environment.json` (preserving environ
 - **Updated:** `postman/KAFKA_AND_GRPC_TESTING.md`
 - **Created:** `postman/POSTMAN_UPDATE_REPORT.md`
 
-*(Zero files outside `postman/` were modified, created, or deleted.)*
+*(Zero files outside `postman/` were modified, created, or deleted during the 2026-12-01 update.)*
+
+---
+
+## M. Follow-Up Sync (2026-12-02): Native Postman Kafka/gRPC Specs, Daily Report & Missing Edge Cases
+
+### M.1 Why Postman Collection Format v2.1.0 Was Kept Separate From Kafka & gRPC Specs
+- **Schema boundary:** Postman Collection Format v2.1.0 (`Cine_Cinema_Complete_API_Tests.postman_collection.json`) only defines HTTP/REST requests. Placing synthetic non-HTTP items inside it breaks strict Postman v2.1 schema validation and Collection Runner runs.
+- **Native Postman multi-protocol solution (Postman v11.x):**
+  - **Kafka:** Added `postman/Cine_Cinema_Kafka.asyncapi.yaml` (AsyncAPI `2.6.0` with `kafka` protocol bindings), which Postman imports via **Import / Specs -> Generate Collection** into native Kafka Producer & Consumer requests for `cinema.catalog`, `reservation.requests` (`CREATE` & `CANCEL`), `reservation.results`, and `cine.connection-test`.
+  - **gRPC:** Added `postman/catalog.proto` (an exact self-contained copy of `backend/src/main/proto/catalog.proto`) so users importing the `postman/` directory into Postman (**New -> gRPC** or **Import**) can invoke `cinecinema.catalog.v1.CatalogService/ListShowtimes` on `{{grpcTarget}}` (`localhost:9090`) and assert the 15-field `ShowtimeSnapshot` response.
+  - **15-field Catalog Snapshot fix:** Aligned `Cine_Cinema_Kafka.asyncapi.yaml`, Folder `09`, `KAFKA_AND_GRPC_TESTING.md`, and `README_POSTMAN_TESTING.md` with `CatalogSnapshotService.java` (`15` fields including `"durationMinutes"`) and `catalog.proto` (`duration_minutes = 15`), fixing earlier references to 14 fields.
+
+### M.2 Expanded Collection Counts (`169` -> `198` Requests, `13` -> `14` Folders, `397` -> `449` `pm.test()` Assertions)
+- **Implemented HTTP Endpoints Covered:** **34** across **10** controllers (+ 1 whitelisted `/api/hello` probe) — added `DailyReportController` (`GET /api/automation/daily-report`).
+- **Folder breakdown of additions (`+29` requests):**
+  - `02 - Cinema Profile Management`: `10` -> **`11`** (`+1`: `Update Profile - Missing Email (400)`)
+  - `03 - Movie Management`: `24` -> **`29`** (`+5`: `Update Movie - Invalid ID (404)`, `Update Movie - No Auth (401)`, `Get Movies - Invalid Archived Filter (400)`, `Archive Movie - No Auth (401)`, `Delete Movie - No Auth (401)`)
+  - `04 - Movie Poster Management`: `15` -> **`16`** (`+1`: `Get Poster - Invalid Movie ID (404)`)
+  - `05 - Showtime Management`: `24` -> **`33`** (`+9`: self-contained 4-step archived-movie showtime block [`Create Temp Movie for Archived Showtime Test`, `Archive Temp Movie for Showtime Test`, `Create Showtime - Reject Archived Movie (409)`, `Cleanup Temp Archived Movie`] + `Update Showtime - Invalid ID (404)`, `Update Showtime Price - Missing Price (400)`, `Update Showtime Price - No Auth (401)`, `Delete Showtime - Invalid ID (404)`, `Delete Showtime - No Auth (401)`)
+  - `07 - Reservation Testing (DEV PROFILE)`: `20` -> **`23`** (`+3`: `Customer Cancel Reservation - Non-Existent UUID (DEV ONLY)`, `Customer Cancel Reservation - Invalid UUID Format (400) (DEV ONLY)`, `Update Booked Showtime - Increase Total Seats (Allowed)`)
+  - `09 - Development-Only APIs (DEV PROFILE)`: `6` -> **`8`** (`+2`: updated `Publish Catalog Snapshot` & `Publish Live Catalog Snapshot from DB (DEV ONLY)` to 15 fields, plus `Publish Catalog - Negative Showtime ID (400)` and `Publish Catalog - No Auth (401)`)
+  - `12 - Manager Reservation Management`: `21` -> **`26`** (`+5`: `22. Reject Customer Cancel on PAID Reservation (DEV ONLY)`, `23. Mark Paid - Invalid UUID Format (400)`, `24. Mark Paid - Non-Existent UUID (404)`, `25. Cancel Reservation - Invalid UUID Format (400)`, `26. Cancel Reservation - Non-Existent UUID (404)`)
+  - `13 - Daily Report Automation` *(New)*: **`3`** (`01. Get Daily Report (Valid Secret Key)`, `02. Get Daily Report - Missing Secret Key (401)`, `03. Get Daily Report - Invalid Secret Key (401)` using `X-Cine-Report-Key` header)
+- **Updated Environment Variables (`52` -> `54`):** Added `archivedShowtimeMovieId` (`default`, `""`) and `dailyReportKey` (`secret`, `""`, no hardcoded secret committed).
+
+### M.3 Additional Files Created / Updated (2026-12-02)
+- **Created:** `postman/Cine_Cinema_Kafka.asyncapi.yaml`
+- **Created:** `postman/catalog.proto`
+- **Updated:** `postman/Cine_Cinema_Complete_API_Tests.postman_collection.json`
+- **Updated:** `postman/Cine_Cinema_Local.postman_environment.json`
+- **Updated:** `postman/API_TEST_CASES.md`
+- **Updated:** `postman/KAFKA_AND_GRPC_TESTING.md`
+- **Updated:** `postman/README_POSTMAN_TESTING.md`
+- **Updated:** `postman/POSTMAN_UPDATE_REPORT.md`
+- **Updated:** `docs/guides/POSTMAN_GUIDE_SI.md`

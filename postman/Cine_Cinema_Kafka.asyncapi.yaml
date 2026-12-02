@@ -1,0 +1,399 @@
+asyncapi: '2.6.0'
+id: 'urn:com:cinemaapp:cinema-backend:kafka'
+info:
+  title: Cine Cinema - Kafka Event Streaming API
+  version: '1.1.0'
+  description: |
+    AsyncAPI 2.6.0 specification for testing the Cine Cinema (Cinema Side) Apache Kafka topics directly in Postman.
+
+    How to generate a native Kafka Collection in Postman:
+    1. Open Postman -> Import -> select this file (postman/Cine_Cinema_Kafka.asyncapi.yaml).
+    2. Open Specs in the sidebar -> select "Cine Cinema - Kafka Event Streaming API" -> click "Generate Collection".
+    3. Postman automatically builds Kafka Producer and Consumer requests for all 4 topics:
+       - cinema.catalog (Consumer: 15-field showtime catalog snapshots)
+       - reservation.requests (Producer: CREATE and CANCEL reservation messages)
+       - reservation.results (Consumer: CONFIRMED/REJECTED and CANCEL outcome messages)
+       - cine.connection-test (Producer: plain-text connection test for dev profile)
+
+    Note: Kafka broker runs via compose.kafka.yml (default localhost:9092, or override host for LAN testing).
+    Kafka consumer flags on Cinema Backend:
+    - Reservation consumer: --app.kafka.reservation.consumer-enabled=true
+    - Kafka cancellation: --app.kafka.reservation.kafka-cancellation-enabled=true
+    - Connection test listener: --spring.profiles.active=dev
+
+servers:
+  local:
+    url: localhost:9092
+    protocol: kafka
+    description: Local Apache Kafka broker (compose.kafka.yml)
+  lan:
+    url: '{host}:9092'
+    protocol: kafka
+    description: LAN Apache Kafka broker (set host variable to Cinema LAN IP)
+    variables:
+      host:
+        default: localhost
+        description: Cinema computer hostname or LAN IP (e.g. 10.20.11.179)
+
+defaultContentType: application/json
+
+channels:
+  cinema.catalog:
+    description: |
+      Catalog synchronization topic published automatically by Cinema Backend (CatalogAfterCommitListener)
+      after showtime/movie/poster/reservation commits, or manually via POST /api/dev/catalog/publish-live/{showtimeId}.
+      Message key is showtimeId (String). When deletion tombstones are enabled, deleted showtimes emit key=showtimeId, value=null.
+    bindings:
+      kafka:
+        topic: cinema.catalog
+        partitions: 1
+        replicas: 1
+    subscribe:
+      operationId: consumeCinemaCatalog
+      summary: Consume 15-field catalog snapshots from cinema.catalog
+      description: Bounded Kafka consumer listening to live 15-field Showtime catalog snapshots published by Cinema Backend.
+      bindings:
+        kafka:
+          groupId: postman-catalog-inspector
+          clientId: postman-cinema-catalog-consumer
+      message:
+        $ref: '#/components/messages/CatalogSnapshot'
+
+  reservation.requests:
+    description: |
+      Incoming booking requests sent by Fan Backend (or Postman Producer) to Cinema Backend.
+      Message key is reservationId (UUID string).
+      Supports action="CREATE" (default if omitted) and action="CANCEL" (requires kafka-cancellation-enabled=true).
+    bindings:
+      kafka:
+        topic: reservation.requests
+        partitions: 1
+        replicas: 1
+    publish:
+      operationId: produceReservationRequest
+      summary: Produce CREATE or CANCEL booking request to reservation.requests
+      description: |
+        Send a CREATE or CANCEL JSON message to reservation.requests.
+        Requires Cinema Backend started with --app.kafka.reservation.consumer-enabled=true
+        (and --app.kafka.reservation.kafka-cancellation-enabled=true for CANCEL).
+      message:
+        oneOf:
+          - $ref: '#/components/messages/CreateReservationRequest'
+          - $ref: '#/components/messages/CancelReservationRequest'
+
+  reservation.results:
+    description: |
+      Outgoing booking and cancellation decisions published by Cinema Backend (ReservationResultProducer).
+      Message key is reservationId (UUID string).
+    bindings:
+      kafka:
+        topic: reservation.results
+        partitions: 1
+        replicas: 1
+    subscribe:
+      operationId: consumeReservationResult
+      summary: Consume booking and cancellation results from reservation.results
+      description: Bounded Kafka consumer listening to CONFIRMED/REJECTED and CANCEL ACCEPTED/REJECTED results from Cinema Backend.
+      bindings:
+        kafka:
+          groupId: postman-reservation-results-inspector
+          clientId: postman-reservation-results-consumer
+      message:
+        oneOf:
+          - $ref: '#/components/messages/ReservationCreateResult'
+          - $ref: '#/components/messages/ReservationCancelResult'
+
+  cine.connection-test:
+    description: |
+      Development-only Kafka connectivity test topic consumed by KafkaConnectionTestListener (@Profile("dev")).
+      Check Spring Boot logs for: KAFKA TEST MESSAGE RECEIVED: <your message>
+    bindings:
+      kafka:
+        topic: cine.connection-test
+        partitions: 1
+        replicas: 1
+    publish:
+      operationId: produceConnectionTest
+      summary: Produce plain-text test message to cine.connection-test (DEV ONLY)
+      description: Sends a plain-text test string to verify Cinema Backend connectivity with the Kafka broker under --spring.profiles.active=dev.
+      message:
+        $ref: '#/components/messages/ConnectionTestMessage'
+
+components:
+  messages:
+    CatalogSnapshot:
+      name: CatalogSnapshot
+      title: 15-Field Catalog Snapshot
+      summary: Full committed showtime snapshot published by CatalogSnapshotService / CatalogKafkaProducer
+      contentType: application/json
+      bindings:
+        kafka:
+          key:
+            type: string
+            example: '1'
+      payload:
+        type: object
+        required:
+          - cinemaName
+          - movieId
+          - title
+          - durationMinutes
+          - showtimeId
+          - showDate
+          - showTime
+          - price
+          - totalSeats
+          - seatsPerRow
+          - reservedSeats
+          - availableSeats
+          - active
+        properties:
+          cinemaName:
+            type: string
+          movieId:
+            type: integer
+            format: int64
+          title:
+            type: string
+          durationMinutes:
+            type: integer
+            format: int32
+          description:
+            type: string
+            nullable: true
+          posterUrl:
+            type: string
+            nullable: true
+          showtimeId:
+            type: integer
+            format: int64
+          showDate:
+            type: string
+            format: date
+          showTime:
+            type: string
+            example: '10:00'
+          price:
+            type: number
+          totalSeats:
+            type: integer
+          seatsPerRow:
+            type: integer
+          reservedSeats:
+            type: array
+            items:
+              type: integer
+          availableSeats:
+            type: integer
+          active:
+            type: boolean
+      examples:
+        - name: LiveCatalogSnapshot
+          summary: Approved 15-field showtime catalog snapshot
+          payload:
+            cinemaName: Cine Cinema
+            movieId: 1
+            title: Test Movie
+            durationMinutes: 120
+            description: Approved 15-field catalog snapshot
+            posterUrl: /api/movies/1/poster
+            showtimeId: 1
+            showDate: '2026-12-15'
+            showTime: '10:00'
+            price: 1500.00
+            totalSeats: 100
+            seatsPerRow: 10
+            reservedSeats: [1, 2]
+            availableSeats: 98
+            active: true
+
+    CreateReservationRequest:
+      name: CreateReservationRequest
+      title: CREATE Reservation Request
+      summary: Fan booking request sent over Kafka reservation.requests
+      contentType: application/json
+      bindings:
+        kafka:
+          key:
+            type: string
+            example: 550e8400-e29b-41d4-a716-446655440000
+      payload:
+        type: object
+        required:
+          - reservationId
+          - showtimeId
+          - customerId
+          - customerName
+          - seatNumbers
+        properties:
+          action:
+            type: string
+            enum: [CREATE]
+          reservationId:
+            type: string
+            format: uuid
+          showtimeId:
+            type: integer
+            format: int64
+          customerId:
+            type: integer
+            format: int64
+          customerName:
+            type: string
+            maxLength: 100
+          seatNumbers:
+            type: array
+            minItems: 1
+            items:
+              type: integer
+              minimum: 1
+          expectedPrice:
+            type: number
+            nullable: true
+      examples:
+        - name: ValidCreateReservation
+          summary: Book seats 1 and 2 with expectedPrice check
+          payload:
+            action: CREATE
+            reservationId: 550e8400-e29b-41d4-a716-446655440000
+            showtimeId: 1
+            customerId: 1
+            customerName: Test Customer
+            seatNumbers: [1, 2]
+            expectedPrice: 1500.00
+
+    CancelReservationRequest:
+      name: CancelReservationRequest
+      title: CANCEL Reservation Request
+      summary: Customer cancellation request sent over Kafka reservation.requests
+      contentType: application/json
+      bindings:
+        kafka:
+          key:
+            type: string
+            example: 550e8400-e29b-41d4-a716-446655440000
+      payload:
+        type: object
+        required:
+          - action
+          - reservationId
+          - customerId
+        properties:
+          action:
+            type: string
+            enum: [CANCEL]
+          reservationId:
+            type: string
+            format: uuid
+          customerId:
+            type: integer
+            format: int64
+          cancellationReason:
+            type: string
+            maxLength: 200
+      examples:
+        - name: ValidCancelReservation
+          summary: Cancel unpaid CONFIRMED booking before showtime starts
+          payload:
+            action: CANCEL
+            reservationId: 550e8400-e29b-41d4-a716-446655440000
+            customerId: 1
+            cancellationReason: Customer requested cancellation before show
+
+    ReservationCreateResult:
+      name: ReservationCreateResult
+      title: Reservation CREATE Result
+      summary: Result published by ReservationResultProducer.publishResult
+      contentType: application/json
+      bindings:
+        kafka:
+          key:
+            type: string
+            example: 550e8400-e29b-41d4-a716-446655440000
+      payload:
+        type: object
+        required:
+          - reservationId
+          - status
+        properties:
+          reservationId:
+            type: string
+            format: uuid
+          status:
+            type: string
+            enum: [CONFIRMED, REJECTED]
+          reason:
+            type: string
+            nullable: true
+      examples:
+        - name: ConfirmedBookingResult
+          summary: Confirmed reservation result
+          payload:
+            reservationId: 550e8400-e29b-41d4-a716-446655440000
+            status: CONFIRMED
+            reason: null
+
+    ReservationCancelResult:
+      name: ReservationCancelResult
+      title: Reservation CANCEL Result
+      summary: Cancellation result published by ReservationResultProducer.publishCancellationResult
+      contentType: application/json
+      bindings:
+        kafka:
+          key:
+            type: string
+            example: 550e8400-e29b-41d4-a716-446655440000
+      payload:
+        type: object
+        required:
+          - reservationId
+          - action
+          - outcome
+          - status
+          - releasedSeats
+        properties:
+          reservationId:
+            type: string
+            format: uuid
+          action:
+            type: string
+            enum: [CANCEL]
+          outcome:
+            type: string
+            enum: [ACCEPTED, REJECTED]
+          status:
+            type: string
+            enum: [CONFIRMED, REJECTED, PAID, CANCELLED]
+          reason:
+            type: string
+            nullable: true
+          releasedSeats:
+            type: array
+            items:
+              type: integer
+          cancelledAt:
+            type: string
+            nullable: true
+      examples:
+        - name: AcceptedCancelResult
+          summary: Accepted cancellation with freed seat numbers
+          payload:
+            reservationId: 550e8400-e29b-41d4-a716-446655440000
+            action: CANCEL
+            outcome: ACCEPTED
+            status: CANCELLED
+            reason: Customer requested cancellation before show
+            releasedSeats: [1, 2]
+            cancelledAt: '2026-12-15T09:30:00'
+
+    ConnectionTestMessage:
+      name: ConnectionTestMessage
+      title: Dev Connection Test Message
+      summary: Plain-text payload received by KafkaConnectionTestListener
+      contentType: text/plain
+      payload:
+        type: string
+      examples:
+        - name: ConnectionPing
+          summary: Sample dev connection check string
+          payload: Hello Cinema Backend from Postman Kafka

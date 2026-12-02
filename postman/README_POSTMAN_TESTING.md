@@ -3,7 +3,8 @@
 > **Complete guide for importing, configuring, and running every REST API test in the Cine Cinema (Cinema-Side) backend.**
 >
 > **Project Stack:** Java 21 · Spring Boot 4.1.2 · Gradle · PostgreSQL (Docker) · Apache Kafka · gRPC (`port 9090`) · n8n AI Bot (`port 5678`)  
-> **Backend URL:** `http://localhost:8082` · **Total Collection Requests:** **169** across **13 folders** (`00` – `12`)  
+> **Backend URL:** `http://localhost:8082` · **Total Collection Requests:** **198** across **14 folders** (`00` – `13`)  
+> **Kafka & gRPC Specs:** `postman/Cine_Cinema_Kafka.asyncapi.yaml` & `postman/catalog.proto`  
 > **Verification Notice:** All requests, schemas, and rules are synchronized from local source code (`NOT LIVE VERIFIED` during this update).
 
 ---
@@ -34,8 +35,10 @@
 
 ### Files to Import
 
-- `postman/Cine_Cinema_Complete_API_Tests.postman_collection.json`
-- `postman/Cine_Cinema_Local.postman_environment.json`
+- `postman/Cine_Cinema_Complete_API_Tests.postman_collection.json` *(HTTP REST collection: 198 requests / 14 folders)*
+- `postman/Cine_Cinema_Local.postman_environment.json` *(Environment variables)*
+- `postman/Cine_Cinema_Kafka.asyncapi.yaml` *(AsyncAPI 2.6.0 spec -> **Specs -> Generate Collection** for native Kafka Producers & Consumers)*
+- `postman/catalog.proto` *(Protobuf schema for Postman gRPC `CatalogService/ListShowtimes` on `{{grpcTarget}}`)*
 
 ### Step-by-Step Import (Avoiding Duplicate Collections)
 
@@ -69,7 +72,7 @@ Run Gradle commands inside `cinema-app-cinema-side/backend/`:
 | **Dev + Kafka Consumer** | `./gradlew bootRun --args='--spring.profiles.active=dev --app.kafka.reservation.consumer-enabled=true'` | Also activates `ReservationKafkaConsumer` on `reservation.requests` (`CREATE`). |
 | **Full Kafka (with Cancel + Tombstones)** | `./gradlew bootRun --args='--spring.profiles.active=dev --app.kafka.reservation.consumer-enabled=true --app.kafka.reservation.kafka-cancellation-enabled=true'` | Also processes `action: "CANCEL"` messages over Kafka. |
 
-> **Required `.env` variables:** PostgreSQL credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`), `JWT_SECRET` (Base64 >= 32 bytes), `KAFKA_BOOTSTRAP_SERVERS`, `CINEMA_PROFILE_ID` (used by `CatalogSnapshotService`), and `N8N_WEBHOOK_SECRET` (required by `ChatbotGatewayService` startup).
+> **Required `.env` variables:** PostgreSQL credentials (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`), `JWT_SECRET` (Base64 >= 32 bytes), `KAFKA_BOOTSTRAP_SERVERS`, `CINEMA_PROFILE_ID` (used by `CatalogSnapshotService` and `DailyReportController`), `N8N_WEBHOOK_SECRET` (required by `ChatbotGatewayService` startup), and `CINE_REPORT_API_KEY` (>= 32 chars, required by `DailyReportController` startup).
 
 ---
 
@@ -128,8 +131,8 @@ Run Gradle commands inside `cinema-app-cinema-side/backend/`:
   - Tests customer cancellation (`CancelReservationRequest {customerId (required > 0), reason}`). Returns `ReservationCancellationResult` (`action: "CANCEL"`, `outcome: "ACCEPTED"|"REJECTED"`, `status`, `reason`, `releasedSeats`, `cancelledAt`).
 
 ### 09 — Catalog Development APIs (`DEV ONLY` — `/api/dev/catalog/*` — JWT + `dev` Profile)
-- `POST /api/dev/catalog/publish` (`200 OK`): Publishes a manually supplied snapshot containing numeric `showtimeId` to Kafka `cinema.catalog`.
-- `POST /api/dev/catalog/publish-live/{showtimeId}` (`200 OK`): Reads real committed DB state via `CatalogSnapshotService` and publishes the 14-field snapshot to Kafka `cinema.catalog`.
+- `POST /api/dev/catalog/publish` (`200 OK`): Publishes a manually supplied snapshot containing numeric `showtimeId` (15 fields including `durationMinutes`) to Kafka `cinema.catalog`.
+- `POST /api/dev/catalog/publish-live/{showtimeId}` (`200 OK`): Reads real committed DB state via `CatalogSnapshotService` and publishes the 15-field snapshot to Kafka `cinema.catalog`.
 
 ### 11 — Manager AI Chatbot (`POST /api/chatbot/message` — JWT Required)
 - **Gateway Architecture:** Postman -> Spring Boot (`8082`, JWT auth) -> Private n8n webhook (`http://127.0.0.1:5678/webhook/cine-manager-chat` with server-side `X-Cine-Chat-Key`). **Never** call n8n directly from Postman or store `N8N_WEBHOOK_SECRET` in Postman!
@@ -156,13 +159,18 @@ Run Gradle commands inside `cinema-app-cinema-side/backend/`:
 - `POST /api/reservations/{reservationId}/cancel` (`200 OK` — **MUTATION**): Optional body `{"reason": "..."}`. `CONFIRMED -> CANCELLED` (releases `reservation_seat`, copies seats to `reservation_seat_history`, publishes Kafka catalog refresh), `CANCELLED -> CANCELLED` (idempotent), `PAID`/`REJECTED` -> `409 Conflict`.
 - `GET /api/reservations/archive` (`200 OK`): Lists immutable `ReservationArchive` snapshots preserved after deleting completed showtimes or purging movies.
 
+### 13 — Daily Report Automation (`GET /api/automation/daily-report` — Secret Header Auth)
+- **Authentication:** Whitelisted in `SecurityConfig` (`permitAll()`), but `DailyReportController` validates the `X-Cine-Report-Key` header in constant time against `CINE_REPORT_API_KEY` (>= 32 chars). Missing or wrong key returns `401 Unauthorized` (`"Invalid report key"`).
+- **Environment Setup:** Paste your local `CINE_REPORT_API_KEY` into `dailyReportKey` **Current Value** in Postman Environment before running `01. Get Daily Report (Valid Secret Key)` (never commit the real key).
+- **Response (`200 OK`):** Read-only summary containing `cinemaName`, `reportDate`, `asOf`, `timezone` (`"Asia/Colombo"`), `todayShowtimes`, and `reservationStatistics` (`scope`, `timezone`, `overall`, `createdToday`, `cancelledToday`).
+
 ---
 
 ## D. Postman Collection Runner & Execution Order
 
 ### Safe vs Manual / Rate-Limited Folders
 - **Run sequentially when testing end-to-end REST flows (requires `--spring.profiles.active=dev`):**
-  `00` -> `01` -> `02` -> `03` -> `04` *(attach images for poster upload/replace)* -> `05` -> `06` -> `07` -> `08` -> `09` -> `12` -> `10`.
+  `00` -> `01` -> `02` -> `03` -> `04` *(attach images for poster upload/replace)* -> `05` -> `06` -> `07` -> `08` -> `09` -> `12` -> `13` *(set `dailyReportKey` for 13.01)* -> `10`.
 - **Folder `11 - Manager AI Chatbot`:**
   - Tests `11.12`–`11.19` (validation & auth) can run anytime without n8n or rate-limit impact.
   - Tests `11.01`–`11.11` require n8n + LLM running on port `5678` and are subject to the **10 requests / 60 seconds** limit (do not run all 11 in <60s or the 11th will return `429`).
@@ -215,8 +223,8 @@ Run Gradle commands inside `cinema-app-cinema-side/backend/`:
 ### 8. Manager AI Chatbot — කළමනාකරු AI සහායක
 `POST /api/chatbot/message` endpoint එක Manager JWT සහිතව Spring Boot (`8082`) වෙත පණිවිඩ යවා localhost n8n (`5678`) හරහා AI පිළිතුරු ලබාගනී. Message අකුරු `1–300`, history turns `<= 8` (`user`/`assistant` පමණි), සහ එක් cinema ගිණුමකට මිනිත්තුවකට requests `10` ක rate limit (`429`) ක්‍රියාත්මක වේ.
 
-### 9. Dev Catalog, Kafka & gRPC
-Lesson 1.70 `POST /api/dev/catalog/publish-live/{showtimeId}`, automatic `CatalogAfterCommitListener`, Kafka `CANCEL` handling, සහ gRPC `CatalogService.ListShowtimes` (`port 9090`) දැන් සම්පූර්ණයෙන්ම implement කර ඇත. Kafka හා gRPC පරීක්ෂා කිරීම සඳහා [KAFKA_AND_GRPC_TESTING.md](./KAFKA_AND_GRPC_TESTING.md) බලන්න.
+### 9. Dev Catalog, Daily Report, Kafka & gRPC
+`POST /api/dev/catalog/publish-live/{showtimeId}` (15-field snapshot), `GET /api/automation/daily-report` (`X-Cine-Report-Key`), automatic `CatalogAfterCommitListener`, Kafka `CANCEL` handling, සහ gRPC `CatalogService.ListShowtimes` (`port 9090`) දැන් සම්පූර්ණයෙන්ම implement කර ඇත. Postman තුළම Kafka පරීක්ෂා කිරීමට `postman/Cine_Cinema_Kafka.asyncapi.yaml` ද, gRPC සඳහා `postman/catalog.proto` ද භාවිතා කළ හැක ([KAFKA_AND_GRPC_TESTING.md](./KAFKA_AND_GRPC_TESTING.md) බලන්න).
 
 ---
 

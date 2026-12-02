@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "cine-cinema-api-tests-collection",
     "name": "Cine Cinema - Complete API Tests",
-    "description": "Comprehensive, synchronized API test collection for the Cine Cinema (Cinema Side) Spring Boot backend (port 8082).\n\nFolders:\n00 - Health and Connection Tests\n01 - Authentication\n02 - Cinema Profile Management\n03 - Movie Management (CRUD, Archive/Restore, Purge)\n04 - Movie Poster Management\n05 - Showtime Management (CRUD, Filters, Price PATCH, Lifecycle, Delete)\n06 - Showtime Seat Availability\n07 - Reservation Testing (DEV PROFILE)\n08 - Showtime Status Toggle\n09 - Development-Only APIs (DEV PROFILE)\n10 - Negative and Security Tests\n11 - Manager AI Chatbot\n12 - Manager Reservation Management\n\nSafety Note: Requests labeled [DESTRUCTIVE] or [MANUAL ONLY] should only be executed intentionally. Requests labeled (DEV PROFILE) / (DEV ONLY) require --spring.profiles.active=dev.",
+    "description": "Comprehensive, synchronized API test collection for the Cine Cinema (Cinema Side) Spring Boot backend (port 8082).\n\nFolders:\n00 - Health and Connection Tests\n01 - Authentication\n02 - Cinema Profile Management\n03 - Movie Management (CRUD, Archive/Restore, Purge)\n04 - Movie Poster Management\n05 - Showtime Management (CRUD, Filters, Price PATCH, Lifecycle, Delete)\n06 - Showtime Seat Availability\n07 - Reservation Testing (DEV PROFILE)\n08 - Showtime Status Toggle\n09 - Development-Only APIs (DEV PROFILE)\n10 - Negative and Security Tests\n11 - Manager AI Chatbot\n12 - Manager Reservation Management\n13 - Daily Report Automation\n\nKafka & gRPC Testing in Postman:\n- Import postman/Cine_Cinema_Kafka.asyncapi.yaml in Postman Spec Hub -> Generate Collection for native Kafka Producer & Consumer requests (localhost:9092).\n- Import postman/catalog.proto (or backend/src/main/proto/catalog.proto) in Postman gRPC -> CatalogService/ListShowtimes on {{grpcTarget}} (localhost:9090).\n\nSafety Note: Requests labeled [DESTRUCTIVE] or [MANUAL ONLY] should only be executed intentionally. Requests labeled (DEV PROFILE) / (DEV ONLY) require --spring.profiles.active=dev.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -1311,6 +1311,57 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Update Profile - Missing Email (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Validation error for email field', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('email');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cinema/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cinema",
+                "profile"
+              ]
+            },
+            "description": "Attempt to update profile with a blank email. Expects 400 Bad Request with field validation error.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Valid Cinema Name\",\n    \"address\": \"123 Test St\",\n    \"email\": \"\"\n}"
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -2579,6 +2630,221 @@
             "description": "Attempting to delete a non-existent movie returns 404 Not Found."
           },
           "response": []
+        },
+        {
+          "name": "Update Movie - Invalid ID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Error message indicates movie not found', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Movie not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/99999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "99999"
+              ]
+            },
+            "description": "Attempt to update a non-existent movie ID. Expects 404 Not Found.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Non-existent Movie\",\n    \"description\": \"Should return 404\",\n    \"durationMinutes\": 120\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Movie - No Auth (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{movieId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "{{movieId}}"
+              ]
+            },
+            "description": "Attempt to update a movie without a JWT token. Expects 401 Unauthorized.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Unauthorized Update\",\n    \"description\": \"Should fail\",\n    \"durationMinutes\": 120\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Movies - Invalid Archived Filter (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error indicates invalid archived parameter', function () {",
+                  "    pm.expect(pm.response.json().message).to.include(\"Invalid value for parameter 'archived'\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies?archived=invalid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies"
+              ],
+              "query": [
+                {
+                  "key": "archived",
+                  "value": "invalid"
+                }
+              ]
+            },
+            "description": "Attempt to filter movies with non-boolean archived query param. Expects 400 Bad Request."
+          },
+          "response": []
+        },
+        {
+          "name": "Archive Movie - No Auth (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{movieId}}/archive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "{{movieId}}",
+                "archive"
+              ]
+            },
+            "description": "Attempt to archive a movie without a JWT token. Expects 401 Unauthorized.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"archived\": true\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Movie - No Auth (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{movieId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "{{movieId}}"
+              ]
+            },
+            "description": "Attempt to delete a movie without a JWT token. Expects 401 Unauthorized."
+          },
+          "response": []
         }
       ]
     },
@@ -3332,6 +3598,44 @@
               ]
             },
             "description": "Attempt to delete poster without JWT. Expects 401 Unauthorized."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Poster - Invalid Movie ID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Error message indicates poster not found', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Poster not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/99999/poster",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "99999",
+                "poster"
+              ]
+            },
+            "description": "Public GET poster for a non-existent movie ID. Expects 404 Not Found."
           },
           "response": []
         }
@@ -4635,6 +4939,412 @@
               ]
             },
             "description": "[DESTRUCTIVE - REQUIRES MANUAL SETUP] Permanently deletes {{completedShowtimeId}}. Preconditions: showtime lifecycleStatus must be COMPLETED (now >= end) and have ZERO unsettled CONFIRMED reservations. Historical PAID/CANCELLED/REJECTED records are archived in reservation_archive first."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Temp Movie for Archived Showtime Test",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Save archivedShowtimeMovieId', function () {",
+                  "    pm.environment.set('archivedShowtimeMovieId', pm.response.json().id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies"
+              ]
+            },
+            "description": "Setup request: creates a temporary movie to test archived-movie showtime rejection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Archived Showtime Test Movie {{$timestamp}}\",\n    \"description\": \"Temp movie to verify archived showtime rejection\",\n    \"durationMinutes\": 100\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Archive Temp Movie for Showtime Test",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Movie is archived', function () {",
+                  "    pm.expect(pm.response.json().archived).to.eql(true);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{archivedShowtimeMovieId}}/archive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "{{archivedShowtimeMovieId}}",
+                "archive"
+              ]
+            },
+            "description": "Archives the temporary movie before testing showtime creation rejection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"archived\": true\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Showtime - Reject Archived Movie (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 409 Conflict', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "",
+                  "pm.test('Error rejects scheduling archived movie', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('archived movie');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes"
+              ]
+            },
+            "description": "Scheduling a showtime for an archived movie must be rejected with 409 Conflict.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"movieId\": {{archivedShowtimeMovieId}},\n    \"showDate\": \"{{testShowDate}}\",\n    \"showTime\": \"23:00:00\",\n    \"price\": 1500.00,\n    \"totalSeats\": 100,\n    \"seatsPerRow\": 10\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cleanup Temp Archived Movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/movies/{{archivedShowtimeMovieId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "movies",
+                "{{archivedShowtimeMovieId}}"
+              ]
+            },
+            "description": "Cleanup request: deletes the temporary archived movie (no showtimes were created)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Showtime - Invalid ID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Error message indicates showtime not found', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Showtime not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes/99999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes",
+                "99999"
+              ]
+            },
+            "description": "Attempt to update a non-existent showtime ID. Expects 404 Not Found.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"movieId\": {{movieId}},\n    \"showDate\": \"{{testShowDate}}\",\n    \"showTime\": \"{{testShowTime}}\",\n    \"price\": 1500.00,\n    \"totalSeats\": 100,\n    \"seatsPerRow\": 10\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Showtime Price - Missing Price (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Validation error for price field', function () {",
+                  "    pm.expect(pm.response.json()).to.have.property('price');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes/{{showtimeId}}/price",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes",
+                "{{showtimeId}}",
+                "price"
+              ]
+            },
+            "description": "Attempt to PATCH showtime price with missing price field. Expects 400 Bad Request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Showtime Price - No Auth (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes/{{showtimeId}}/price",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes",
+                "{{showtimeId}}",
+                "price"
+              ]
+            },
+            "description": "Attempt to PATCH showtime price without JWT. Expects 401 Unauthorized.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"price\": 1750.00\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Showtime - Invalid ID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Error message indicates showtime not found', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Showtime not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes/99999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes",
+                "99999"
+              ]
+            },
+            "description": "Attempt to delete a non-existent showtime ID. Expects 404 Not Found."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Showtime - No Auth (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes/{{showtimeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes",
+                "{{showtimeId}}"
+              ]
+            },
+            "description": "Attempt to delete a showtime without JWT. Expects 401 Unauthorized."
           },
           "response": []
         }
@@ -6019,6 +6729,166 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Customer Cancel Reservation - Non-Existent UUID (DEV ONLY)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Cancellation rejected cleanly without saving fake row', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.action).to.eql('CANCEL');",
+                  "    pm.expect(jsonData.outcome).to.eql('REJECTED');",
+                  "    pm.expect(jsonData.status).to.eql('REJECTED');",
+                  "    pm.expect(jsonData.reason).to.include('Reservation not found yet');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dev/reservations/00000000-0000-0000-0000-000000000001/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dev",
+                "reservations",
+                "00000000-0000-0000-0000-000000000001",
+                "cancel"
+              ]
+            },
+            "description": "(DEV ONLY) Verifies customer cancel arriving before confirmation returns outcome=REJECTED without saving a fake DB row.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customerId\": 1,\n    \"reason\": \"Cancel sent before booking exists\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Customer Cancel Reservation - Invalid UUID Format (400) (DEV ONLY)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error mentions valid UUID', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('valid UUID');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dev/reservations/not-a-valid-uuid/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dev",
+                "reservations",
+                "not-a-valid-uuid",
+                "cancel"
+              ]
+            },
+            "description": "(DEV ONLY) Customer cancel with non-UUID reservationId returns 400 Bad Request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customerId\": 1,\n    \"reason\": \"Invalid UUID test\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Booked Showtime - Increase Total Seats (Allowed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Total seats increased while keeping locked fields intact', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.totalSeats).to.eql(110);",
+                  "    pm.expect(jsonData.price).to.eql(2000.00);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/showtimes/{{reservationShowtimeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "showtimes",
+                "{{reservationShowtimeId}}"
+              ]
+            },
+            "description": "When committed bookings exist, increasing totalSeats via PUT (while keeping movie, date, time, price, and seatsPerRow unchanged) is allowed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"movieId\": {{movieId}},\n    \"showDate\": \"{{reservationShowDate}}\",\n    \"showTime\": \"{{reservationShowTime}}\",\n    \"price\": 2000.0,\n    \"totalSeats\": 110,\n    \"seatsPerRow\": 10\n}"
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -6372,7 +7242,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"cinemaName\": \"Test Cinema\",\n    \"movieId\": 1,\n    \"title\": \"Test Movie\",\n    \"description\": \"Approved 14-field catalog snapshot\",\n    \"posterUrl\": null,\n    \"showtimeId\": {{showtimeId}},\n    \"showDate\": \"2026-12-15\",\n    \"showTime\": \"10:00\",\n    \"price\": 1500.0,\n    \"totalSeats\": 100,\n    \"seatsPerRow\": 10,\n    \"reservedSeats\": [],\n    \"availableSeats\": 100,\n    \"active\": true\n}"
+              "raw": "{\n    \"cinemaName\": \"Test Cinema\",\n    \"movieId\": 1,\n    \"title\": \"Test Movie\",\n    \"durationMinutes\": 120,\n    \"description\": \"Approved 15-field catalog snapshot\",\n    \"posterUrl\": null,\n    \"showtimeId\": {{showtimeId}},\n    \"showDate\": \"2026-12-15\",\n    \"showTime\": \"10:00\",\n    \"price\": 1500.0,\n    \"totalSeats\": 100,\n    \"seatsPerRow\": 10,\n    \"reservedSeats\": [],\n    \"availableSeats\": 100,\n    \"active\": true\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/dev/catalog/publish",
@@ -6386,7 +7256,7 @@
                 "publish"
               ]
             },
-            "description": "(DEVELOPMENT ONLY - requires dev profile) Publishes a manually supplied 14-field catalog snapshot JSON to Kafka topic cinema.catalog."
+            "description": "(DEVELOPMENT ONLY - requires dev profile) Publishes a manually supplied 15-field catalog snapshot JSON (including durationMinutes) to Kafka topic cinema.catalog."
           },
           "response": []
         },
@@ -6537,7 +7407,7 @@
                 "{{showtimeId}}"
               ]
             },
-            "description": "(DEVELOPMENT ONLY - requires dev profile) Builds a live 14-field catalog snapshot from PostgreSQL using CatalogSnapshotService (requiring configured CINEMA_PROFILE_ID) and publishes it to Kafka cinema.catalog."
+            "description": "(DEVELOPMENT ONLY - requires dev profile) Builds a live 15-field catalog snapshot from PostgreSQL using CatalogSnapshotService (requiring configured CINEMA_PROFILE_ID) and publishes it to Kafka cinema.catalog."
           },
           "response": []
         },
@@ -6613,6 +7483,100 @@
               ]
             },
             "description": "(DEVELOPMENT ONLY - requires dev profile) Unauthenticated request to /api/dev/catalog/publish-live/{id} returns 401 Unauthorized."
+          },
+          "response": []
+        },
+        {
+          "name": "Publish Catalog - Negative Showtime ID (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error message about positive showtimeId', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Showtime ID must be positive');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dev/catalog/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dev",
+                "catalog",
+                "publish"
+              ]
+            },
+            "description": "(DEV PROFILE) Attempt to publish catalog with non-positive showtimeId. Expects 400 Bad Request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"showtimeId\": -1,\n    \"cinemaName\": \"Test Cinema\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Publish Catalog - No Auth (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dev/catalog/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dev",
+                "catalog",
+                "publish"
+              ]
+            },
+            "description": "(DEV PROFILE) Unauthenticated request to /api/dev/catalog/publish returns 401 Unauthorized.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"showtimeId\": {{showtimeId}},\n    \"cinemaName\": \"Test Cinema\"\n}"
+            }
           },
           "response": []
         }
@@ -9100,6 +10064,394 @@
               ]
             },
             "description": "Security check: accessing /api/reservations without JWT returns 401 Unauthorized."
+          },
+          "response": []
+        },
+        {
+          "name": "22. Reject Customer Cancel on PAID Reservation (DEV ONLY)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Customer cancel rejected for PAID booking while preserving PAID status', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.action).to.eql('CANCEL');",
+                  "    pm.expect(jsonData.outcome).to.eql('REJECTED');",
+                  "    pm.expect(jsonData.status).to.eql('PAID');",
+                  "    pm.expect(jsonData.reason).to.include('Paid reservations cannot be cancelled');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dev/reservations/{{confirmedReservationId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dev",
+                "reservations",
+                "{{confirmedReservationId}}",
+                "cancel"
+              ]
+            },
+            "description": "(DEV ONLY) Runs after booking is marked PAID in step 15. Verifies customer cancel returns outcome=REJECTED and status=PAID.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"customerId\": 1,\n    \"reason\": \"Attempt customer cancel after payment\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "23. Mark Paid - Invalid UUID Format (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error mentions valid UUID', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('valid UUID');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/not-a-valid-uuid/paid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "not-a-valid-uuid",
+                "paid"
+              ]
+            },
+            "description": "Attempt to mark a malformed UUID reservation as paid. Expects 400 Bad Request."
+          },
+          "response": []
+        },
+        {
+          "name": "24. Mark Paid - Non-Existent UUID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Error indicates reservation not found', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Reservation not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/00000000-0000-0000-0000-000000000000/paid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "00000000-0000-0000-0000-000000000000",
+                "paid"
+              ]
+            },
+            "description": "Attempt to mark a non-existent reservation UUID as paid. Expects 404 Not Found."
+          },
+          "response": []
+        },
+        {
+          "name": "25. Cancel Reservation - Invalid UUID Format (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error mentions valid UUID', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('valid UUID');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/not-a-valid-uuid/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "not-a-valid-uuid",
+                "cancel"
+              ]
+            },
+            "description": "Attempt manager cancel on malformed UUID. Expects 400 Bad Request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reason\": \"Invalid UUID test\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "26. Cancel Reservation - Non-Existent UUID (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test('Error indicates reservation not found', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Reservation not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/00000000-0000-0000-0000-000000000000/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "00000000-0000-0000-0000-000000000000",
+                "cancel"
+              ]
+            },
+            "description": "Attempt manager cancel on non-existent reservation UUID. Expects 404 Not Found.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reason\": \"Missing UUID test\"\n}"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13 - Daily Report Automation",
+      "description": "Read-only n8n Daily Report API (DailyReportController: GET /api/automation/daily-report).\n\nSecurity: permitAll() in SecurityConfig, authenticated via constant-time comparison against X-Cine-Report-Key (env CINE_REPORT_API_KEY, >=32 chars). Set {{dailyReportKey}} in Environment Current Value before running 01.",
+      "item": [
+        {
+          "name": "01. Get Daily Report (Valid Secret Key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Report has cinema metadata and Asia/Colombo timezone', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('cinemaName');",
+                  "    pm.expect(jsonData).to.have.property('reportDate');",
+                  "    pm.expect(jsonData.reportDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "    pm.expect(jsonData).to.have.property('asOf');",
+                  "    pm.expect(jsonData).to.have.property('timezone', 'Asia/Colombo');",
+                  "});",
+                  "",
+                  "pm.test('Report has todayShowtimes array and reservationStatistics summary', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.todayShowtimes).to.be.an('array');",
+                  "    pm.expect(jsonData).to.have.property('reservationStatistics');",
+                  "    var stats = jsonData.reservationStatistics;",
+                  "    pm.expect(stats).to.have.property('scope', 'CURRENT_RESERVATION_TABLE_ONLY');",
+                  "    pm.expect(stats).to.have.property('timezone', 'Asia/Colombo');",
+                  "    pm.expect(stats).to.have.property('overall');",
+                  "    pm.expect(stats).to.have.property('createdToday');",
+                  "    pm.expect(stats).to.have.property('cancelledToday');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Cine-Report-Key",
+                "value": "{{dailyReportKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/automation/daily-report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "automation",
+                "daily-report"
+              ]
+            },
+            "description": "Retrieves read-only daily showtimes and aggregate reservation statistics for n8n Daily Report automation. Requires {{dailyReportKey}} in Environment Current Value matching CINE_REPORT_API_KEY in .env (and configured CINEMA_PROFILE_ID)."
+          },
+          "response": []
+        },
+        {
+          "name": "02. Get Daily Report - Missing Secret Key (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Error message indicates invalid report key', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Invalid report key');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/automation/daily-report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "automation",
+                "daily-report"
+              ]
+            },
+            "description": "Attempt to fetch daily report without X-Cine-Report-Key header. Expects 401 Unauthorized."
+          },
+          "response": []
+        },
+        {
+          "name": "03. Get Daily Report - Invalid Secret Key (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Error message indicates invalid report key', function () {",
+                  "    pm.expect(pm.response.json().message).to.include('Invalid report key');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Cine-Report-Key",
+                "value": "wrong-report-key-00000000000000000000"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/automation/daily-report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "automation",
+                "daily-report"
+              ]
+            },
+            "description": "Attempt to fetch daily report with an invalid X-Cine-Report-Key header. Expects 401 Unauthorized."
           },
           "response": []
         }

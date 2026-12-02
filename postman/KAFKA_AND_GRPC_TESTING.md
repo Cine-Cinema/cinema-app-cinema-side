@@ -1,7 +1,7 @@
 # 🎬 Cine Cinema — Kafka & gRPC Testing Guide
 
 > **Synchronized with current Cinema-Side source code.**  
-> **Scope:** Apache Kafka topics (`cinema.catalog`, `reservation.requests`, `reservation.results`, `cine.connection-test`), Dev REST Kafka triggers, and the implemented gRPC `CatalogService` (`port 9090`).  
+> **Scope:** Apache Kafka topics (`cinema.catalog`, `reservation.requests`, `reservation.results`, `cine.connection-test`), Dev REST Kafka triggers, Postman AsyncAPI Kafka Spec (`postman/Cine_Cinema_Kafka.asyncapi.yaml`), and the implemented gRPC `CatalogService` (`port 9090`, `postman/catalog.proto`).  
 > **Verification Status:** `NOT LIVE VERIFIED` during this documentation update (derived directly from backend Java & `.proto` source code).
 
 ---
@@ -10,12 +10,13 @@
 
 1. [Architecture Overview](#1-architecture-overview)
 2. [Prerequisites & Configuration](#2-prerequisites--configuration)
-3. [Kafka CLI Testing from Docker (`cine-kafka`)](#3-kafka-cli-testing-from-docker-cine-kafka)
-4. [Testing `cinema.catalog` (Dev REST Endpoints & Automatic Sync)](#4-testing-cinemacatalog-dev-rest-endpoints--automatic-sync)
-5. [Testing `reservation.requests` & `reservation.results` (CREATE & CANCEL)](#5-testing-reservationrequests--reservationresults-create--cancel)
-6. [Testing Implemented gRPC `CatalogService` (Port 9090)](#6-testing-implemented-grpc-catalogservice-port-9090)
-7. [Feature Flags & Startup Modes](#7-feature-flags--startup-modes)
-8. [සිංහල සාරාංශය (Sinhala Summary)](#8-සිංහල-සාරාංශය-sinhala-summary)
+3. [Kafka Testing Directly in Postman (AsyncAPI Spec)](#3-kafka-testing-directly-in-postman-asyncapi-spec)
+4. [Kafka CLI Testing from Docker (`cine-kafka`)](#4-kafka-cli-testing-from-docker-cine-kafka)
+5. [Testing `cinema.catalog` (Dev REST Endpoints & Automatic Sync)](#5-testing-cinemacatalog-dev-rest-endpoints--automatic-sync)
+6. [Testing `reservation.requests` & `reservation.results` (CREATE & CANCEL)](#6-testing-reservationrequests--reservationresults-create--cancel)
+7. [Testing Implemented gRPC `CatalogService` (Port 9090)](#7-testing-implemented-grpc-catalogservice-port-9090)
+8. [Feature Flags & Startup Modes](#8-feature-flags--startup-modes)
+9. [සිංහල සාරාංශය (Sinhala Summary)](#9-සිංහල-සාරාංශය-sinhala-summary)
 
 ---
 
@@ -48,16 +49,66 @@ Do **not** assume previous LAN IP addresses (`10.20.11.179` / `10.20.11.143`) ar
 
 ---
 
-## 3. Kafka CLI Testing from Docker (`cine-kafka`)
+## 3. Kafka Testing Directly in Postman (AsyncAPI Spec)
 
-### 3.1 Verify Container and Access Shell
+Postman supports native Apache Kafka Producer & Consumer requests generated directly from the AsyncAPI 2.6.0 spec provided in `postman/Cine_Cinema_Kafka.asyncapi.yaml` (no Kafka REST Proxy required).
+
+### 3.1 Import & Generate the Native Postman Kafka Collection
+
+1. Ensure Docker Kafka (`cine-kafka` on port `9092`) is running and topics exist (see Section 4.2).
+2. In Postman Desktop, click **Import (`Ctrl+O`)** -> select `postman/Cine_Cinema_Kafka.asyncapi.yaml`.
+3. Open **Specs** in the left sidebar -> select **Cine Cinema - Kafka Event Streaming API**.
+4. Click **Generate Collection** (top-right) -> name it `Cine Cinema - Kafka Tests`.
+5. Postman automatically generates **4 Kafka requests** connected to `localhost:9092`:
+   - `cinema.catalog` (**Consumer**): Reads 15-field `CatalogSnapshot` messages.
+   - `reservation.requests` (**Producer**): Publishes `CREATE` or `CANCEL` JSON requests (set Message Key = the `reservationId` UUID).
+   - `reservation.results` (**Consumer**): Reads `CONFIRMED`/`REJECTED` booking decisions and `CANCEL` outcome messages.
+   - `cine.connection-test` (**Producer**, `dev` profile): Sends a plain-text test string to `KafkaConnectionTestListener`.
+
+### 3.2 Recommended Bounded-Consume & Script Settings in Postman
+
+Because Kafka topics are continuous streams, configure **Stop Conditions** on Postman Kafka Consumer requests (`cinema.catalog` and `reservation.results`):
+- Set **Max messages** (e.g., `1`–`10`) or **Timeout / Idle duration** (e.g., `10s`) so Consumer tests complete automatically instead of waiting forever.
+- Example **On message** / **After consume** assertion script for `cinema.catalog`:
+  ```javascript
+  pm.test('Catalog snapshot has 15 required fields', function () {
+      const payload = pm.message.json();
+      pm.expect(payload).to.have.property('cinemaName');
+      pm.expect(payload).to.have.property('movieId');
+      pm.expect(payload).to.have.property('title');
+      pm.expect(payload).to.have.property('durationMinutes');
+      pm.expect(payload).to.have.property('showtimeId');
+      pm.expect(payload).to.have.property('showDate');
+      pm.expect(payload).to.have.property('showTime');
+      pm.expect(payload).to.have.property('price');
+      pm.expect(payload).to.have.property('totalSeats');
+      pm.expect(payload).to.have.property('seatsPerRow');
+      pm.expect(payload).to.have.property('reservedSeats');
+      pm.expect(payload).to.have.property('availableSeats');
+      pm.expect(payload).to.have.property('active');
+  });
+  ```
+- Example **On message** assertion script for `reservation.results`:
+  ```javascript
+  pm.test('Reservation result has valid reservationId and status', function () {
+      const payload = pm.message.json();
+      pm.expect(payload).to.have.property('reservationId');
+      pm.expect(payload.status).to.be.oneOf(['CONFIRMED', 'REJECTED', 'PAID', 'CANCELLED']);
+  });
+  ```
+
+---
+
+## 4. Kafka CLI Testing from Docker (`cine-kafka`)
+
+### 4.1 Verify Container and Access Shell
 
 ```bash
 docker ps | grep cine-kafka
 docker exec -it cine-kafka bash
 ```
 
-### 3.2 List & Create Required Topics
+### 4.2 List & Create Required Topics
 
 `compose.kafka.yml` disables automatic topic creation (`KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`). Create any missing topics inside `cine-kafka`:
 
@@ -70,7 +121,7 @@ kafka-topics --bootstrap-server localhost:9092 --create --topic reservation.resu
 kafka-topics --bootstrap-server localhost:9092 --create --topic cine.connection-test --partitions 1 --replication-factor 1
 ```
 
-### 3.3 Consume `cinema.catalog`
+### 4.3 Consume `cinema.catalog`
 
 ```bash
 kafka-console-consumer --bootstrap-server localhost:9092 \
@@ -83,7 +134,7 @@ kafka-console-consumer --bootstrap-server localhost:9092 \
 
 *(Note: `--property print.null.values=true` is useful if `app.kafka.catalog.deletion-tombstone-enabled=true` and you want to observe deletion tombstone records `showtimeId => null`.)*
 
-### 3.4 Consume `reservation.results`
+### 4.4 Consume `reservation.results`
 
 ```bash
 kafka-console-consumer --bootstrap-server localhost:9092 \
@@ -93,7 +144,7 @@ kafka-console-consumer --bootstrap-server localhost:9092 \
   --property key.separator=" => "
 ```
 
-### 3.5 Test Connection via `cine.connection-test` (`DEV ONLY`)
+### 4.5 Test Connection via `cine.connection-test` (`DEV ONLY`)
 
 Requires `--spring.profiles.active=dev` (`KafkaConnectionTestListener` uses `@Profile("dev")`, consumer group `cinema-dev-connection-test-v1`):
 
@@ -106,11 +157,11 @@ Type a message and check Spring Boot logs for:
 
 ---
 
-## 4. Testing `cinema.catalog` (Dev REST Endpoints & Automatic Sync)
+## 5. Testing `cinema.catalog` (Dev REST Endpoints & Automatic Sync)
 
-### 4.1 Automatic Catalog Synchronization (`IMPLEMENTED`)
+### 5.1 Automatic Catalog Synchronization (`IMPLEMENTED`)
 
-`CatalogAfterCommitListener` (`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`) automatically publishes updated 14-field snapshots via `CatalogKafkaProducer` after successful PostgreSQL commits for:
+`CatalogAfterCommitListener` (`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`) automatically publishes updated 15-field snapshots via `CatalogKafkaProducer` after successful PostgreSQL commits for:
 - Showtime creation, full update, status toggle, and ticket price `PATCH`
 - Movie metadata update and movie archive (`active=false` on showtimes)
 - Movie poster upload, replacement, and deletion
@@ -119,18 +170,19 @@ Type a message and check Spring Boot logs for:
 
 `CatalogKafkaProducer` uses `acks=all`, `enable.idempotence=true`, `send-timeout-seconds=5`, and retries transient broker errors once (max 2 attempts).
 
-### 4.2 Manual Snapshot Publish via Postman (`DEV ONLY`)
+### 5.2 Manual Snapshot Publish via Postman (`DEV ONLY`)
 
 - **Endpoint:** `POST {{baseUrl}}/api/dev/catalog/publish` (`@Profile("dev")`, JWT required)
 - **Postman Request:** `09 - Development-Only APIs (DEV PROFILE)` -> `Publish Catalog Snapshot`
-- **Approved 14-Field Snapshot Payload:**
+- **Approved 15-Field Snapshot Payload:**
 
 ```json
 {
     "cinemaName": "Test Cinema",
     "movieId": 1,
     "title": "Test Movie",
-    "description": "Approved 14-field catalog snapshot",
+    "durationMinutes": 120,
+    "description": "Approved 15-field catalog snapshot",
     "posterUrl": null,
     "showtimeId": 1,
     "showDate": "2026-12-15",
@@ -144,11 +196,11 @@ Type a message and check Spring Boot logs for:
 }
 ```
 
-### 4.3 Live DB Snapshot Publish via Postman (`DEV ONLY` — `IMPLEMENTED`)
+### 5.3 Live DB Snapshot Publish via Postman (`DEV ONLY` — `IMPLEMENTED`)
 
 - **Endpoint:** `POST {{baseUrl}}/api/dev/catalog/publish-live/{{showtimeId}}` (`@Profile("dev")`, JWT required)
 - **Postman Request:** `09 - Development-Only APIs (DEV PROFILE)` -> `Publish Live Catalog Snapshot from DB (DEV ONLY)`
-- **Behavior:** Reads committed Cinema/Movie/Poster/Showtime/ReservedSeats from PostgreSQL via `CatalogSnapshotService.buildSnapshot(showtimeId)` and publishes the 14-field JSON snapshot to `cinema.catalog`.
+- **Behavior:** Reads committed Cinema/Movie/Poster/Showtime/ReservedSeats from PostgreSQL via `CatalogSnapshotService.buildSnapshot(showtimeId)` and publishes the 15-field JSON snapshot to `cinema.catalog`.
 - **Expected `200 OK` Response:**
 
 ```json
@@ -164,11 +216,11 @@ Type a message and check Spring Boot logs for:
 
 ---
 
-## 5. Testing `reservation.requests` & `reservation.results` (CREATE & CANCEL)
+## 6. Testing `reservation.requests` & `reservation.results` (CREATE & CANCEL)
 
 `ReservationKafkaConsumer` (`groupId=cinema-reservation-service`) has `autoStartup=${app.kafka.reservation.consumer-enabled:false}` — it is **disabled by default**.
 
-### 5.1 Producing a `CREATE` Reservation Message
+### 6.1 Producing a `CREATE` Reservation Message
 
 Start backend with `--app.kafka.reservation.consumer-enabled=true`.  
 In `kafka-console-producer --bootstrap-server localhost:9092 --topic reservation.requests --property parse.key=true --property key.separator="|"`:
@@ -190,7 +242,7 @@ In `kafka-console-producer --bootstrap-server localhost:9092 --topic reservation
 ```
 *(If a `PAID` reservation's CREATE message is redelivered, `ReservationResultProducer` outputs `"status": "CONFIRMED"` to preserve the Fan booking contract.)*
 
-### 5.2 Producing a `CANCEL` Reservation Message
+### 6.2 Producing a `CANCEL` Reservation Message
 
 Requires **both** flags enabled:
 `--app.kafka.reservation.consumer-enabled=true --app.kafka.reservation.kafka-cancellation-enabled=true`
@@ -219,20 +271,20 @@ Requires **both** flags enabled:
 
 ---
 
-## 6. Testing Implemented gRPC `CatalogService` (Port 9090)
+## 7. Testing Implemented gRPC `CatalogService` (Port 9090)
 
-gRPC catalog synchronization is **IMPLEMENTED** (`CatalogGrpcService` + `backend/src/main/proto/catalog.proto` + `spring-boot-starter-grpc-server`).
+gRPC catalog synchronization is **IMPLEMENTED** (`CatalogGrpcService` + `backend/src/main/proto/catalog.proto` + `spring-boot-starter-grpc-server`). A synced copy of the schema is also included in `postman/catalog.proto` so the `postman/` folder is self-contained when imported into Postman.
 
-### 6.1 Proto Contract Details
+### 7.1 Proto Contract Details
 
-- **File:** `backend/src/main/proto/catalog.proto`
+- **Files:** `backend/src/main/proto/catalog.proto` (source of truth) and `postman/catalog.proto` (synced copy for Postman import)
 - **Package:** `cinecinema.catalog.v1`
 - **Service:** `CatalogService`
 - **RPC:** `rpc ListShowtimes(ListShowtimesRequest) returns (stream ShowtimeSnapshot);`
 - **Server Port:** `9090` (`spring.grpc.server.port=9090`, `spring.grpc.server.address=0.0.0.0`)
-- **Behavior:** Read-only server-streaming RPC. Queries all showtimes sorted by `id`, calls `CatalogSnapshotService.buildSnapshot(showtimeId)` for each, and streams `ShowtimeSnapshot` messages (14 fields including `price` as plain decimal string e.g. `"1500.00"` and effective `active`). Does not mutate PostgreSQL or publish to Kafka.
+- **Behavior:** Read-only server-streaming RPC. Queries all showtimes sorted by `id`, calls `CatalogSnapshotService.buildSnapshot(showtimeId)` for each, and streams `ShowtimeSnapshot` messages (15 fields including `price` as plain decimal string e.g. `"1500.00"`, `duration_minutes`, and effective `active`). Does not mutate PostgreSQL or publish to Kafka.
 
-### 6.2 Testing with `grpcurl`
+### 7.2 Testing with `grpcurl`
 
 Run from the repository root (`~/Desktop/Cine Cinema/cinema-app-cinema-side`), passing the `.proto` file explicitly:
 
@@ -252,19 +304,46 @@ grpcurl -plaintext localhost:9090 list
 grpcurl -plaintext localhost:9090 describe cinecinema.catalog.v1.CatalogService
 ```
 
-### 6.3 Testing with Postman Desktop (gRPC Request)
+### 7.3 Testing with Postman Desktop (gRPC Request + Test Script)
 
-1. In Postman Desktop, click **New** -> **gRPC** (do **not** put a gRPC request inside the REST HTTP collection).
-2. Enter server URL: `{{grpcTarget}}` (`localhost:9090`, or `<CINEMA_LAN_IP>:9090` from another computer).
-3. Click **Service definition** -> **Import a .proto file** -> select:
-   `backend/src/main/proto/catalog.proto`.
-4. Choose method: **`CatalogService / ListShowtimes`**.
+1. In Postman Desktop, click **New** -> **gRPC** (or click **Import (`Ctrl+O`)** -> select `postman/catalog.proto` to register it in your workspace APIs).
+2. Enter server URL: `{{grpcTarget}}` (`localhost:9090`, or `<CINEMA_LAN_IP>:9090` from another computer). Keep TLS turned **off** (plaintext local server).
+3. Click **Service definition** -> **Import a .proto file** -> choose `postman/catalog.proto` (or `backend/src/main/proto/catalog.proto`). *(If gRPC reflection is active on the server, you can also pick **Use Server Reflection**).*
+4. Select method: **`CatalogService / ListShowtimes`**.
 5. Message payload: `{}`.
-6. Click **Invoke** — Postman streams each `ShowtimeSnapshot` message returned by the Cinema backend.
+6. Optional **Scripts -> After response** test assertions (paste into the gRPC request's Scripts tab):
+   ```javascript
+   pm.test('gRPC status code is 0 OK', function () {
+       pm.response.to.have.statusCode(0);
+   });
+
+   pm.test('Streamed ShowtimeSnapshot messages have valid schema', function () {
+       const messages = pm.response.messages.all();
+       pm.expect(messages).to.be.an('array');
+       if (messages.length > 0) {
+           const snap = messages[0].data;
+           pm.expect(snap).to.have.property('cinema_name');
+           pm.expect(snap).to.have.property('movie_id');
+           pm.expect(snap).to.have.property('title');
+           pm.expect(snap).to.have.property('showtime_id');
+           pm.expect(snap).to.have.property('show_date');
+           pm.expect(snap).to.have.property('show_time');
+           pm.expect(snap).to.have.property('price');
+           pm.expect(snap.price).to.match(/^\d+\.\d{2}$/);
+           pm.expect(snap).to.have.property('total_seats');
+           pm.expect(snap).to.have.property('seats_per_row');
+           pm.expect(snap).to.have.property('available_seats');
+           pm.expect(snap).to.have.property('active');
+           pm.expect(snap).to.have.property('duration_minutes');
+       }
+   });
+   ```
+7. Click **Invoke** — Postman streams each `ShowtimeSnapshot` message returned by the Cinema backend and runs the assertions once the stream finishes.
+8. Click **Save** to save the gRPC request into a Postman gRPC/multi-protocol collection in your workspace.
 
 ---
 
-## 7. Feature Flags & Startup Modes
+## 8. Feature Flags & Startup Modes
 
 | Mode | Gradle Command | Dev REST Endpoints | `ReservationKafkaConsumer` | `CANCEL` over Kafka | Tombstones |
 |---|---|---|---|---|---|
@@ -277,10 +356,10 @@ grpcurl -plaintext localhost:9090 describe cinecinema.catalog.v1.CatalogService
 
 ---
 
-## 8. සිංහල සාරාංශය (Sinhala Summary)
+## 9. සිංහල සාරාංශය (Sinhala Summary)
 
 ### Kafka Catalog Synchronization (`cinema.catalog`)
-දැන් **Automatic Catalog Synchronization** සහ `POST /api/dev/catalog/publish-live/{showtimeId}` යන දෙකම backend එකේ සම්පූර්ණයෙන්ම implement කර ඇත. Showtime එකක් create/update/status toggle/ticket price PATCH කළ විට, Movie එකක් update/archive කළ විට, Poster එකක් upload/replace/delete කළ විට, හෝ Reservation එකක් confirm/cancel කළ විට `CatalogAfterCommitListener` මඟින් DB transaction commit වූ පසු ස්වයංක්‍රීයව 14-field snapshot එක `cinema.catalog` topic එකට publish කරයි. Showtime delete/purge කළ විට tombstone null payload යැවීම `app.kafka.catalog.deletion-tombstone-enabled` flag එකෙන් ආරක්ෂිතව පාලනය කෙරේ.
+දැන් **Automatic Catalog Synchronization** සහ `POST /api/dev/catalog/publish-live/{showtimeId}` යන දෙකම backend එකේ සම්පූර්ණයෙන්ම implement කර ඇත. Showtime එකක් create/update/status toggle/ticket price PATCH කළ විට, Movie එකක් update/archive කළ විට, Poster එකක් upload/replace/delete කළ විට, හෝ Reservation එකක් confirm/cancel කළ විට `CatalogAfterCommitListener` මඟින් DB transaction commit වූ පසු ස්වයංක්‍රීයව 15-field snapshot එක (`durationMinutes` ඇතුළුව) `cinema.catalog` topic එකට publish කරයි. Postman තුළ සෘජුවම Kafka Producers/Consumers සෑදීමට `postman/Cine_Cinema_Kafka.asyncapi.yaml` file එක Import කර Spec Hub -> **Generate Collection** භාවිතා කරන්න.
 
 ### Kafka Reservation Flow (`reservation.requests` සහ `reservation.results`)
 `ReservationKafkaConsumer` දැන් `CREATE` පමණක් නොව `CANCEL` පණිවිඩ ද හසුරුවයි. Fan side එකෙන් එවන `CREATE` request වල optional `expectedPrice` ඇත්නම් showtime එකේ වත්මන් මිල සමඟ සසඳා stale price booking වළක්වයි. `CANCEL` පණිවිඩ සක්‍රීය වන්නේ `app.kafka.reservation.kafka-cancellation-enabled=true` කළ විට පමණක් වන අතර, ප්‍රතිඵල `ReservationResultProducer` හරහා `reservation.results` වෙත යවයි (`outcome: ACCEPTED/REJECTED` සහ authoritative `status`).
