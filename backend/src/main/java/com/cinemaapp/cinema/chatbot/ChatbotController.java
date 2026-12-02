@@ -118,7 +118,8 @@ public class ChatbotController {
 
             // Allowed roles: user, assistant.
             if (!turn.role().equals("user") &&
-                    !turn.role().equals("assistant")) {
+                    !turn.role().equals("assistant") && !turn.role().equals("manager"))
+            {
 
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,

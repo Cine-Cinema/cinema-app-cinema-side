@@ -3,7 +3,7 @@
 > **Project:** Cine Cinema (Cinema-Side Backend, Spring Boot 4.1.2, Port `8082`)  
 > **Collection:** `postman/Cine_Cinema_Complete_API_Tests.postman_collection.json`  
 > **Base URL:** `{{baseUrl}}` (`http://localhost:8082`)  
-> **Total Postman Collection Requests:** **169** across **13 folders** (`00` – `12`)  
+> **Total Postman Collection Requests:** **198** across **14 folders** (`00` – `13`)  
 > **Live Execution Status:** `NOT LIVE VERIFIED` (generated/updated by inspecting local source code; no live HTTP requests executed)
 
 ---
@@ -50,7 +50,7 @@
 
 ---
 
-## 02. Cinema Profile Management Tests (10 Requests)
+## 02. Cinema Profile Management Tests (11 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -64,10 +64,11 @@
 | PROFILE-008 | Update profile — no JWT | `PUT` | `/api/cinema/profile` | No | Valid JSON | `401 Unauthorized` | `ApiErrorResponse`: `"Authentication required"` | None | `Update Profile - No Token` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | PROFILE-009 | Update profile — invalid JWT | `PUT` | `/api/cinema/profile` | Invalid JWT | Valid JSON | `401 Unauthorized` | `ApiErrorResponse`: `"Invalid or expired JWT"` | None | `Update Profile - Invalid Token` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | PROFILE-010 | Update profile — duplicate email conflict | `PUT` | `/api/cinema/profile` | JWT | Email owned by 2nd cinema | `409 Conflict` | `"This email is already registered"` if 2nd account exists | 2nd cinema in DB | `Update Profile - Duplicate Email Conflict [REQUIRES MANUAL 2ND ACCOUNT]` | `IMPLEMENTED` · `REQUIRES MANUAL SETUP` · `NOT LIVE VERIFIED` |
+| PROFILE-011 | Update profile — missing email | `PUT` | `/api/cinema/profile` | JWT | `{name, address, email:""}` | `400 Bad Request` | Validation error map with `email` | Valid JWT | `Update Profile - Missing Email (400)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 
 ---
 
-## 03. Movie Management Tests (24 Requests)
+## 03. Movie Management Tests (29 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -95,10 +96,15 @@
 | MOVIE-022 | Create disposable movie for delete | `POST` | `/api/movies` | JWT | Valid `MovieRequest` | `201 Created` | Saves `{{disposableDeleteMovieId}}` | Valid JWT | `Create Disposable Movie for Delete Test` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | MOVIE-023 | Delete movie without dependents `[DESTRUCTIVE]` | `DELETE` | `/api/movies/{{disposableDeleteMovieId}}` | JWT | Path `disposableDeleteMovieId` | `204 No Content` | Permanently deletes movie row | No poster or showtimes | `Delete Movie (No Dependents) [DESTRUCTIVE]` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | MOVIE-024 | Delete movie — invalid ID | `DELETE` | `/api/movies/99999` | JWT | Path `99999` | `404 Not Found` | `"Movie not found with id: 99999"` | Valid JWT | `Delete Movie - Invalid ID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MOVIE-025 | Update movie — invalid ID | `PUT` | `/api/movies/99999` | JWT | Valid movie JSON | `404 Not Found` | `"Movie not found with id: 99999"` | Valid JWT | `Update Movie - Invalid ID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MOVIE-026 | Update movie — no auth | `PUT` | `/api/movies/{{movieId}}` | No | Valid movie JSON | `401 Unauthorized` | `"Authentication required"` | None | `Update Movie - No Auth (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MOVIE-027 | Get movies — invalid `archived` filter | `GET` | `/api/movies?archived=invalid` | JWT | Query `archived=invalid` | `400 Bad Request` | `"Invalid value for parameter 'archived'"` | Valid JWT | `Get Movies - Invalid Archived Filter (400)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MOVIE-028 | Archive movie — no auth | `PATCH` | `/api/movies/{{movieId}}/archive` | No | `{"archived":true}` | `401 Unauthorized` | `"Authentication required"` | None | `Archive Movie - No Auth (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MOVIE-029 | Delete movie — no auth | `DELETE` | `/api/movies/{{movieId}}` | No | — | `401 Unauthorized` | `"Authentication required"` | None | `Delete Movie - No Auth (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 
 ---
 
-## 04. Movie Poster Management Tests (15 Requests)
+## 04. Movie Poster Management Tests (16 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -117,10 +123,11 @@
 | POSTER-013 | Upload poster — oversized file (>2MB) | `POST` | `/api/movies/{{movieId}}/poster` | JWT | Image > 2 MB | `400` or `413` | Rejected by `MoviePosterService` (2 MiB) or multipart filter | >2MB file attached | `Upload Poster - Oversized File (>2MB) [MANUAL FILE]` | `IMPLEMENTED` · `REQUIRES MANUAL SETUP` · `NOT LIVE VERIFIED` |
 | POSTER-014 | Replace poster — no auth | `PUT` | `/api/movies/{{movieId}}/poster` | No | `form-data` `file` | `401 Unauthorized` | `"Authentication required"` | None | `Replace Poster - No Auth` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | POSTER-015 | Delete poster — no auth | `DELETE` | `/api/movies/{{movieId}}/poster` | No | — | `401 Unauthorized` | `"Authentication required"` | None | `Delete Poster - No Auth` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| POSTER-016 | Get poster — invalid movie ID | `GET` | `/api/movies/99999/poster` | No | Path `99999` | `404 Not Found` | `"Poster not found for movie id: 99999"` | None | `Get Poster - Invalid Movie ID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 
 ---
 
-## 05. Showtime Management Tests (24 Requests)
+## 05. Showtime Management Tests (33 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -148,6 +155,15 @@
 | SHOWTIME-022 | Create showtime — malformed JSON body | `POST` | `/api/showtimes` | JWT | `{invalid_json` | `400 Bad Request` | `HttpMessageNotReadableException` | Valid JWT | `Create Showtime - Malformed Request Body (400)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | SHOWTIME-023 | Delete upcoming showtime rejected | `DELETE` | `/api/showtimes/{{showtimeId}}` | JWT | Path `showtimeId` | `409 Conflict` | `"Cannot permanently delete upcoming or in-progress showtime ID: ..."` | Showtime is UPCOMING | `Delete Showtime - Reject Upcoming Showtime (409)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | SHOWTIME-024 | Delete completed eligible showtime `[DESTRUCTIVE]` | `DELETE` | `/api/showtimes/{{completedShowtimeId}}` | JWT | Path `completedShowtimeId` | `204 No Content` | Deletes completed showtime & archives history | `COMPLETED` & no `CONFIRMED` bookings | `Delete Eligible Completed Showtime [DESTRUCTIVE - MANUAL]` | `IMPLEMENTED` · `REQUIRES MANUAL SETUP` · `NOT LIVE VERIFIED` |
+| SHOWTIME-025 | Create temp movie for archived showtime test | `POST` | `/api/movies` | JWT | `{title, description, durationMinutes:100}` | `201 Created` | Saves `archivedShowtimeMovieId` | Valid JWT | `Create Temp Movie for Archived Showtime Test` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-026 | Archive temp movie | `PATCH` | `/api/movies/{{archivedShowtimeMovieId}}/archive` | JWT | `{"archived":true}` | `200 OK` | Temp movie marked `archived=true` | `archivedShowtimeMovieId` set | `Archive Temp Movie for Showtime Test` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-027 | Create showtime — reject archived movie | `POST` | `/api/showtimes` | JWT | `{movieId:{{archivedShowtimeMovieId}}, ...}` | `409 Conflict` | Rejects scheduling archived movie (`"archived movie"`) | Movie archived | `Create Showtime - Reject Archived Movie (409)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-028 | Cleanup temp archived movie | `DELETE` | `/api/movies/{{archivedShowtimeMovieId}}` | JWT | Path `archivedShowtimeMovieId` | `204 No Content` | Deletes temp archived movie cleanly | Temp movie unused | `Cleanup Temp Archived Movie` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-029 | Update showtime — invalid ID | `PUT` | `/api/showtimes/99999` | JWT | Valid showtime JSON | `404 Not Found` | `"Showtime not found with id: 99999"` | Valid JWT | `Update Showtime - Invalid ID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-030 | Patch price — missing price | `PATCH` | `/api/showtimes/{{showtimeId}}/price` | JWT | `{}` | `400 Bad Request` | Validation error for `price` field | Valid JWT | `Update Showtime Price - Missing Price (400)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-031 | Patch price — no auth | `PATCH` | `/api/showtimes/{{showtimeId}}/price` | No | `{"price":1750.00}` | `401 Unauthorized` | `"Authentication required"` | None | `Update Showtime Price - No Auth (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-032 | Delete showtime — invalid ID | `DELETE` | `/api/showtimes/99999` | JWT | Path `99999` | `404 Not Found` | `"Showtime not found with id: 99999"` | Valid JWT | `Delete Showtime - Invalid ID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| SHOWTIME-033 | Delete showtime — no auth | `DELETE` | `/api/showtimes/{{showtimeId}}` | No | Path `showtimeId` | `401 Unauthorized` | `"Authentication required"` | None | `Delete Showtime - No Auth (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 
 ---
 
@@ -161,7 +177,7 @@
 
 ---
 
-## 07. Reservation Testing — Dev Profile (20 Requests)
+## 07. Reservation Testing — Dev Profile (23 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -185,6 +201,9 @@
 | RESERVATION-018 | Verify cancelled seats released | `GET` | `/api/showtimes/{{reservationShowtimeId}}/seats` | JWT | — | `200 OK` | `reservedSeats` excludes `5,6`, retains `1,2` | RESERVATION-016 | `Verify Cancelled Seats Released in Availability` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | RESERVATION-019 | Patch price on booked showtime | `PATCH` | `/api/showtimes/{{reservationShowtimeId}}/price` | JWT | `{"price":2000.00}` | `200 OK` | Price updates to `2000.00`; old reservation amounts unchanged | Upcoming showtime | `Update Booked Showtime Price via PATCH (Allowed)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | RESERVATION-020 | Reject price change via `PUT` when booked | `PUT` | `/api/showtimes/{{reservationShowtimeId}}` | JWT | Full body with `price:2100.00` | `409 Conflict` | `"Cannot change movie, date, time, price or row layout after tickets have been confirmed"` | Committed reservations exist | `Reject Price Change via PUT on Booked Showtime (409)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| RESERVATION-021 | Customer cancel — non-existent UUID | `POST` | `/api/dev/reservations/00000000-0000-0000-0000-000000000001/cancel` | JWT | `{customerId:1, reason:"..."}` | `200 OK` | Cleanly rejected (`"Reservation not found yet"`) without saving fake row | `dev` profile | `Customer Cancel Reservation - Non-Existent UUID (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| RESERVATION-022 | Customer cancel — invalid UUID format | `POST` | `/api/dev/reservations/not-a-valid-uuid/cancel` | JWT | `{customerId:1, reason:"..."}` | `400 Bad Request` | `"Reservation ID must be a valid UUID string"` | `dev` profile | `Customer Cancel Reservation - Invalid UUID Format (400) (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| RESERVATION-023 | Increase total seats via `PUT` when booked | `PUT` | `/api/showtimes/{{reservationShowtimeId}}` | JWT | Same locked fields, `totalSeats:110` | `200 OK` | Total seats increases to `110` while keeping locked fields intact | Committed reservations exist | `Update Booked Showtime - Increase Total Seats (Allowed)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 
 ---
 
@@ -200,16 +219,18 @@
 
 ---
 
-## 09. Catalog Development-Only Tests (6 Requests)
+## 09. Catalog Development-Only Tests (8 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| CATALOG-001 | Publish manual 14-field snapshot | `POST` | `/api/dev/catalog/publish` | JWT | 14-field approved catalog JSON | `200 OK` | `{result:"PUBLISHED", showtimeId, topic:"cinema.catalog"}` | `dev` profile, Kafka up | `Publish Catalog Snapshot` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| CATALOG-001 | Publish manual 15-field snapshot | `POST` | `/api/dev/catalog/publish` | JWT | 15-field approved catalog JSON (with `durationMinutes`) | `200 OK` | `{result:"PUBLISHED", showtimeId, topic:"cinema.catalog"}` | `dev` profile, Kafka up | `Publish Catalog Snapshot` | `DEV ONLY` · `NOT LIVE VERIFIED` |
 | CATALOG-002 | Publish snapshot — missing `showtimeId` | `POST` | `/api/dev/catalog/publish` | JWT | `{cinemaName, movieTitle}` | `400 Bad Request` | `"Catalog snapshot must contain a numeric showtimeId"` | `dev` profile | `Publish Catalog - Missing Showtime ID` | `DEV ONLY` · `NOT LIVE VERIFIED` |
 | CATALOG-003 | Publish snapshot — non-numeric `showtimeId` | `POST` | `/api/dev/catalog/publish` | JWT | `{showtimeId:"abc"}` | `400 Bad Request` | `"Catalog snapshot must contain a numeric showtimeId"` | `dev` profile | `Publish Catalog - Invalid Showtime ID` | `DEV ONLY` · `NOT LIVE VERIFIED` |
-| CATALOG-004 | Publish live DB snapshot | `POST` | `/api/dev/catalog/publish-live/{{showtimeId}}` | JWT | Path `showtimeId` | `200 OK` | Builds 14-field snapshot from PostgreSQL and publishes to `cinema.catalog` | `dev` profile, `CINEMA_PROFILE_ID`, Kafka up | `Publish Live Catalog Snapshot from DB (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| CATALOG-004 | Publish live DB snapshot | `POST` | `/api/dev/catalog/publish-live/{{showtimeId}}` | JWT | Path `showtimeId` | `200 OK` | Builds 15-field snapshot from PostgreSQL and publishes to `cinema.catalog` | `dev` profile, `CINEMA_PROFILE_ID`, Kafka up | `Publish Live Catalog Snapshot from DB (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
 | CATALOG-005 | Publish live — non-existent showtime | `POST` | `/api/dev/catalog/publish-live/99999` | JWT | Path `99999` | `404 Not Found` | `"Showtime not found: 99999"` | `dev` profile | `Publish Live Catalog - Non-existent Showtime (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
 | CATALOG-006 | Publish live — no auth | `POST` | `/api/dev/catalog/publish-live/{{showtimeId}}` | No | — | `401 Unauthorized` | `"Authentication required"` | `dev` profile | `Publish Live Catalog - No Auth (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| CATALOG-007 | Publish snapshot — negative `showtimeId` | `POST` | `/api/dev/catalog/publish` | JWT | `{showtimeId:-1, cinemaName}` | `400 Bad Request` | `"Showtime ID must be positive"` | `dev` profile | `Publish Catalog - Negative Showtime ID (400)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| CATALOG-008 | Publish snapshot — no auth | `POST` | `/api/dev/catalog/publish` | No | `{showtimeId:{{showtimeId}}, cinemaName}` | `401 Unauthorized` | `"Authentication required"` | `dev` profile | `Publish Catalog - No Auth (401)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
 
 ---
 
@@ -257,7 +278,7 @@
 
 ---
 
-## 12. Manager Reservation Management Tests (21 Requests)
+## 12. Manager Reservation Management Tests (26 Requests)
 
 | ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -282,25 +303,40 @@
 | MGR-RES-019 | Reject cancel of `REJECTED` reservation | `POST` | `/api/reservations/{{duplicateSeatReservationId}}/cancel` | JWT | `{reason:"..."}` | `409 Conflict` | `"Rejected reservations cannot be cancelled"` | Status `REJECTED` | `19. Reject Cancel of REJECTED Reservation (409)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | MGR-RES-020 | List archived reservation history | `GET` | `/api/reservations/archive` | JWT | — | `200 OK` | Array of `ReservationArchive` snapshots | Valid JWT | `20. List Archived Reservation History` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 | MGR-RES-021 | Reservations list — no JWT | `GET` | `/api/reservations` | No | — | `401 Unauthorized` | `"Authentication required"` | None | `21. Reservations - No JWT (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MGR-RES-022 | Reject customer cancel on `PAID` reservation | `POST` | `/api/dev/reservations/{{confirmedReservationId}}/cancel` | JWT | `{customerId:1, reason:"..."}` | `200 OK` | Rejected (`"Paid reservations cannot be cancelled"`) while preserving `PAID` | `dev` profile & PAID | `22. Reject Customer Cancel on PAID Reservation (DEV ONLY)` | `DEV ONLY` · `NOT LIVE VERIFIED` |
+| MGR-RES-023 | Mark paid — invalid UUID format | `PUT` | `/api/reservations/not-a-valid-uuid/paid` | JWT | Invalid UUID | `400 Bad Request` | `"Reservation ID must be a valid UUID string"` | Valid JWT | `23. Mark Paid - Invalid UUID Format (400)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MGR-RES-024 | Mark paid — non-existent UUID | `PUT` | `/api/reservations/00000000-0000-0000-0000-000000000000/paid` | JWT | Missing UUID | `404 Not Found` | `"Reservation not found with id: ..."` | Valid JWT | `24. Mark Paid - Non-Existent UUID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MGR-RES-025 | Cancel reservation — invalid UUID format | `POST` | `/api/reservations/not-a-valid-uuid/cancel` | JWT | `{reason:"..."}` | `400 Bad Request` | `"Reservation ID must be a valid UUID string"` | Valid JWT | `25. Cancel Reservation - Invalid UUID Format (400)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| MGR-RES-026 | Cancel reservation — non-existent UUID | `POST` | `/api/reservations/00000000-0000-0000-0000-000000000000/cancel` | JWT | `{reason:"..."}` | `404 Not Found` | `"Reservation not found with id: ..."` | Valid JWT | `26. Cancel Reservation - Non-Existent UUID (404)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+
+---
+
+## 13. Daily Report Automation Tests (3 Requests)
+
+| ID | Test Case Name | Method | Endpoint | Auth | Request Input | Expected Status | Expected Behavior | Preconditions | Postman Request Name | Status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| REPORT-001 | Get daily report (valid secret key) | `GET` | `/api/automation/daily-report` | `X-Cine-Report-Key` | Header `{{dailyReportKey}}` | `200 OK` | Returns `{cinemaName, reportDate, asOf, timezone:"Asia/Colombo", todayShowtimes, reservationStatistics}` | `CINE_REPORT_API_KEY` (>=32 chars) & `dailyReportKey` set | `01. Get Daily Report (Valid Secret Key)` | `IMPLEMENTED` · `REQUIRES MANUAL SETUP` · `NOT LIVE VERIFIED` |
+| REPORT-002 | Get daily report — missing key | `GET` | `/api/automation/daily-report` | No | — | `401 Unauthorized` | `"Invalid report key"` | None | `02. Get Daily Report - Missing Secret Key (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
+| REPORT-003 | Get daily report — invalid key | `GET` | `/api/automation/daily-report` | Invalid key | Header `wrong-report-key-...` | `401 Unauthorized` | `"Invalid report key"` | None | `03. Get Daily Report - Invalid Secret Key (401)` | `IMPLEMENTED` · `NOT LIVE VERIFIED` |
 
 ---
 
 ## 📊 Summary Statistics
 
-- **Total Implemented HTTP Endpoints Covered:** **33** across **9** controllers (+ 1 whitelisted `/api/hello` probe)
-- **Total Postman Collection Requests:** **169**
-- **Total Automated `pm.test()` Assertions:** **397**
+- **Total Implemented HTTP Endpoints Covered:** **34** across **10** controllers (+ 1 whitelisted `/api/hello` probe)
+- **Total Postman Collection Requests:** **198**
+- **Total Automated `pm.test()` Assertions:** **449**
 - **Requests by Category:**
-  - `IMPLEMENTED` (normal profile REST): **146** (includes **20** marked `REQUIRES MANUAL SETUP` such as poster files, 2nd account email conflict, completed showtime delete, and manual chatbot n8n/rate-limit)
-  - `DEV ONLY` (`@Profile("dev")` REST): **22**
+  - `IMPLEMENTED` (normal profile REST): **170** (includes **21** marked `REQUIRES MANUAL SETUP` such as poster files, 2nd account email conflict, completed showtime delete, `dailyReportKey` configuration, and manual chatbot n8n/rate-limit)
+  - `DEV ONLY` (`@Profile("dev")` REST): **27**
   - `NOT IMPLEMENTED`: **1** (`GET /api/hello` — whitelisted in `SecurityConfig` with no controller)
 - **Live Server Execution Status:** **0 live tests executed** (`NOT LIVE VERIFIED` per safety constraints)
 
 ---
 
-## ℹ️ Non-REST Protocols (Tested Outside REST Collection)
+## ℹ️ Non-REST Protocols (Native Postman & CLI Support)
 
-| Protocol | Endpoint / Channel | Status | Where Documented |
+| Protocol | Endpoint / Channel | Status | Where Documented & Imported |
 |---|---|---|---|
-| **Apache Kafka** | `cinema.catalog`, `reservation.requests` (`CREATE` & `CANCEL`), `reservation.results`, `cine.connection-test` | `IMPLEMENTED` | [KAFKA_AND_GRPC_TESTING.md](./KAFKA_AND_GRPC_TESTING.md) |
-| **gRPC** | `cinecinema.catalog.v1.CatalogService/ListShowtimes` on port `9090` (`backend/src/main/proto/catalog.proto`) | `IMPLEMENTED` | [KAFKA_AND_GRPC_TESTING.md](./KAFKA_AND_GRPC_TESTING.md) |
+| **Apache Kafka** | `cinema.catalog` (15-field `CatalogSnapshot`), `reservation.requests` (`CREATE` & `CANCEL`), `reservation.results`, `cine.connection-test` | `IMPLEMENTED` | Import [`Cine_Cinema_Kafka.asyncapi.yaml`](./Cine_Cinema_Kafka.asyncapi.yaml) into Postman **Specs -> Generate Collection** · [KAFKA_AND_GRPC_TESTING.md](./KAFKA_AND_GRPC_TESTING.md) |
+| **gRPC** | `cinecinema.catalog.v1.CatalogService/ListShowtimes` on port `9090` (15-field `ShowtimeSnapshot`) | `IMPLEMENTED` | Import [`catalog.proto`](./catalog.proto) into Postman **New -> gRPC** (mirror of `backend/src/main/proto/catalog.proto`) · [KAFKA_AND_GRPC_TESTING.md](./KAFKA_AND_GRPC_TESTING.md) |
