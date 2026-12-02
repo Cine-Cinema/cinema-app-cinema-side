@@ -97,8 +97,8 @@ public class CatalogAfterCommitListener {
     }
 
     /**
-     * Showtime එකක් database එකෙන් ස්ථිරව මකා දැමූ පසු (commit වූ අනතුරුව)
-     * {@code buildSnapshot} call නොකර deletion tombstone listener ක්‍රියාත්මක කරයි.
+     * Runs the deletion tombstone listener after a showtime is permanently deleted
+     * from the database (after commit), without calling {@code buildSnapshot}.
      */
     @TransactionalEventListener(
             phase = TransactionPhase.AFTER_COMMIT

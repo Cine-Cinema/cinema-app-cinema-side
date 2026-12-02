@@ -35,11 +35,11 @@ public class Movie {
     @Column(name = "duration_minutes", nullable = false)
     private int durationMinutes;
 
-    /** චිත්‍රපටය archive කර ඇත්නම් {@code true}; එවිට නව bookings සඳහා නොපෙන්වන නමුත් ඉතිහාසය සුරැකේ. */
+    /** {@code true} if the movie is archived; hidden from new bookings, but history is kept. */
     @Column(name = "archived", nullable = false)
     private boolean archived = false;
 
-    /** Archive කළ Colombo වේලාව (archive කර නොමැති නම් null). */
+    /** Colombo date and time when the movie was archived (null if not archived). */
     @Column(name = "archived_at")
     private LocalDateTime archivedAt;
 

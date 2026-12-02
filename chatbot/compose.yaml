@@ -13,13 +13,15 @@ services:
     # Listen on this computer only. Later the Spring Boot backend will
     # relay authorized chatbot requests; never expose editor credentials.
     ports:
-      - "127.0.0.1:5678:5678"
+      - "0.0.0.0:5678:5678"
 
     environment:
       # The n8n interface address/port inside the container.
-      N8N_HOST: localhost
+      N8N_HOST: 10.20.11.179
       N8N_PORT: "5678"
       N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://10.20.11.179:5678
+      N8N_SECURE_COOKIE: "false"
 
       # Dates and scheduled tasks should follow Sri Lanka time.
       TZ: Asia/Colombo

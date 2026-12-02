@@ -28,13 +28,11 @@ import java.util.Map;
 import java.util.TreeSet;
 
 /**
- * Cinema PostgreSQL හි commit වූ සත්‍ය දත්ත භාවිතයෙන් 14-field catalog snapshot එක
- * ගොඩනඟන Service පන්තියයි (Kafka {@code cinema.catalog} සහ gRPC {@code ListShowtimes}
- * දෙකටම පොදුවේ භාවිතා වේ).
+ * Service that builds the 14-field catalog snapshot using real committed data
+ * from Cinema PostgreSQL (shared by Kafka {@code cinema.catalog} and gRPC {@code ListShowtimes}).
  *
- * <p>{@code REQUIRES_NEW} read-only transaction එකක් භාවිතා කරන්නේ
- * {@code AFTER_COMMIT} listener එක තුළදී පෙර transaction අවසන් වූ පසු නව DB connection
- * එකකින් committed අගයන් කියවීම සඳහාය.
+ * <p>Uses a {@code REQUIRES_NEW} read-only transaction so that inside the
+ * {@code AFTER_COMMIT} listener it opens a fresh DB connection and reads committed values.
  */
 @Service
 public class CatalogSnapshotService {
@@ -51,7 +49,7 @@ public class CatalogSnapshotService {
     private final Clock clock;
 
     /**
-     * Backward-compatible constructor (default Asia/Colombo clock භාවිතා කරයි).
+     * Backward-compatible constructor (uses the default Asia/Colombo clock).
      */
     public CatalogSnapshotService(
             CinemaRepository cinemaRepository,
@@ -197,8 +195,8 @@ public class CatalogSnapshotService {
 
         snapshot.put("availableSeats", availableSeats);
 
-        // Showtime එක ආරම්භ වී ඇත්නම් හෝ movie එක archive කර ඇත්නම්
-        // Fan catalog snapshot එකේ active අගය false ලෙස වාර්තා කරයි.
+        // Report active as false in the Fan catalog snapshot if the showtime
+        // has already started or the movie is archived.
         LocalDateTime startDateTime = LocalDateTime.of(
                 showtime.getShowDate(),
                 showtime.getShowTime()

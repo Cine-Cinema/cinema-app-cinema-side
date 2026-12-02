@@ -10,14 +10,13 @@ import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 /**
- * අවලංගු කළ ({@code CANCELLED}) reservation එකක පෙර වෙන් කර තිබූ ආසන ඉතිහාසය රඳවා ගන්නා
- * JPA Entity එකයි ({@code reservation_seat_history} වගුව).
+ * JPA entity that keeps the seat history of a {@code CANCELLED} reservation
+ * in the {@code reservation_seat_history} table.
  *
- * <p>{@code reservation_seat} වගුවේ {@code uq_showtime_seat (showtime_id, seat_number)}
- * constraint එක නිසා, reservation එකක් අවලංගු කළ විට {@code reservation_seat} පේළි
- * මැකීමට සිදු වේ (එවිට වෙනත් customer කෙනෙකුට එම ආසන නැවත වෙන් කළ හැක).
- * එසේ මකා දැමීමට පෙර මුල් ආසන අංක මෙම වගුවේ සුරැකීමෙන් Manager හට හා audit වාර්තා වලට
- * අවලංගු කළ ආසන ඉතිහාසය තවදුරටත් පෙනේ.
+ * <p>Because of the {@code uq_showtime_seat (showtime_id, seat_number)} constraint on
+ * {@code reservation_seat}, those rows must be deleted on cancellation so another customer
+ * can book the seats. Saving the original seat numbers here lets managers and audit reports
+ * still see the cancelled seats.
  */
 @Entity
 @Table(name = "reservation_seat_history")

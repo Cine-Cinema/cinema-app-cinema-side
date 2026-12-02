@@ -15,8 +15,8 @@ import java.util.Locale;
 /**
  * Service handling cinema manager registration and login authentication.
  *
- * <p>Manager ගිණුම් ලියාපදිංචිය (BCrypt hashing) සහ Login authentication
- * (password සැසඳීම + JWT නිකුත් කිරීම) මෙහෙයවන Service පන්තියයි.
+ * <p>Handles manager account registration (with BCrypt password hashing) and login
+ * (checking the password and issuing a JWT token).
  */
 @Service
 public class AuthService {

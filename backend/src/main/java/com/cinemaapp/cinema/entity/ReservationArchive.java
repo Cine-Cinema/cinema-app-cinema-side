@@ -13,12 +13,12 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 /**
- * අවසන් වූ showtime හෝ purge කළ movie එකක් ස්ථිරව මකා දැමීමට පෙර, එහි {@code PAID},
- * {@code CANCELLED}, හෝ {@code REJECTED} reservation සහ ගෙවීම් ඉතිහාසය ස්ථිරව ආරක්ෂා
- * කර තබන {@code reservation_archive} snapshot Entity එකයි.
+ * Snapshot entity for the {@code reservation_archive} table that saves {@code PAID},
+ * {@code CANCELLED}, or {@code REJECTED} reservations and payment history before a finished
+ * showtime or purged movie is permanently deleted.
  *
- * <p>{@code showtime} හෝ {@code movie} rows delete කළද customer ගෙවීම් ඉතිහාසය අහිමි නොවීමට
- * මෙහි foreign keys නොමැතිව denormalized snapshot එකක් ලෙස දත්ත ගබඩා කෙරේ.
+ * <p>Stored without foreign keys so customer payment history is not lost when
+ * {@code showtime} or {@code movie} rows are deleted.
  */
 @Entity
 @Table(name = "reservation_archive")

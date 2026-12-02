@@ -7,22 +7,22 @@ import java.time.Clock;
 import java.time.ZoneId;
 
 /**
- * සිනමා ශාලාවේ වේලා කලාපය (Asia/Colombo) මත පදනම් වූ {@link Clock} bean එක සපයන Configuration පන්තියයි.
+ * Configuration class that provides a {@link Clock} bean using the cinema time zone (Asia/Colombo).
  *
- * <p>Services වලදී {@code LocalDateTime.now(clock)} භාවිතා කිරීමෙන්:
+ * <p>By using {@code LocalDateTime.now(clock)} in services:
  * <ul>
- *   <li>Server එකේ system timezone එක UTC හෝ වෙනත් කලාපයක තිබුණද සෑම විටම ශ්‍රී ලංකා වේලාව ලැබේ.</li>
- *   <li>Unit tests වලදී fixed clock එකක් ලබා දී midnight-crossing සහ expired showtimes පරීක්ෂා කළ හැක.</li>
+ *   <li>We always get Sri Lanka time, even if the server timezone is UTC or another zone.</li>
+ *   <li>Unit tests can pass a fixed clock to test midnight-crossing and expired showtimes.</li>
  * </ul>
  */
 @Configuration
 public class TimeConfig {
 
-    /** සිනමා ශාලාව ක්‍රියාත්මක වන නිල වේලා කලාපය. */
+    /** Official time zone used by the cinema. */
     public static final ZoneId CINEMA_TIME_ZONE = ZoneId.of("Asia/Colombo");
 
     /**
-     * Asia/Colombo වේලා කලාපය සඳහා පද්ධති {@link Clock} bean එක නිර්මාණය කරයි.
+     * Creates the system {@link Clock} bean for the Asia/Colombo time zone.
      *
      * @return Asia/Colombo system clock
      */

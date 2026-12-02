@@ -13,10 +13,10 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * {@code showtime} PostgreSQL වගුව නිරූපණය කරන JPA Entity පන්තියයි.
+ * JPA entity for the {@code showtime} PostgreSQL table.
  *
- * <p>තනි සිනමා ශාලාවක් බැවින් එකම දින හා වේලාවේ දර්ශන දෙකක් {@code uq_showtime_date_time}
- * මඟින් DB මට්ටමින් වළක්වන අතර, duration overlap පරීක්ෂාව {@code ShowtimeService} මඟින් සිදු වේ.
+ * <p>Since this is a single-hall cinema, {@code uq_showtime_date_time} blocks two shows at
+ * the exact same date and time in the database, and {@code ShowtimeService} checks for time overlaps.
  */
 @Entity
 @Table(

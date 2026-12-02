@@ -13,8 +13,8 @@ import java.util.Date;
 /**
  * Service responsible for generating and validating HMAC-SHA256 JSON Web Tokens (JWTs).
  *
- * <p>Manager login සාර්ථක වූ පසු {@code cinemaId} subject ලෙස තබා HMAC-SHA256 JWT
- * නිකුත් කිරීම සහ එන requests වල token signature/කල් ඉකුත් වීම පරීක්ෂා කිරීම සිදු කරයි.
+ * <p>Creates an HMAC-SHA256 JWT with {@code cinemaId} as the subject after manager login,
+ * and checks token signatures and expiration dates on incoming requests.
  */
 @Service
 public class JwtService {

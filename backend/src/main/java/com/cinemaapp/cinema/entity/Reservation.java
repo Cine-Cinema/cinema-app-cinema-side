@@ -84,7 +84,7 @@ public class Reservation {
     private LocalDateTime createdAt;
 
     /**
-     * Booking එක අවලංගු කළ Colombo දිනය හා වේලාව (අවලංගු කර නොමැති නම් null).
+     * Colombo date and time when this booking was cancelled (null if not cancelled).
      */
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;

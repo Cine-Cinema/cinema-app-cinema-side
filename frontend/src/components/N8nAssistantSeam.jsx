@@ -116,10 +116,10 @@ export function AssistantSeamModal({
 // BUILD CONVERSATION HISTORY
 // ===========================================
 
-// 1. Initial greeting එක history එකෙන් ඉවත් කරනවා.
-// 2. Manager සහ AI messages පමණක් තෝරනවා.
-// 3. Last 8 messages ලබාගන්නවා.
-// 4. Backend DTO එකට ගැළපෙන format එකට convert කරනවා.
+// 1. Remove the initial greeting from the history.
+// 2. Keep only manager and AI messages.
+// 3. Take the last 8 messages.
+// 4. Convert them into the format expected by the backend DTO.
 
 const history = messages
   .filter((item) =>

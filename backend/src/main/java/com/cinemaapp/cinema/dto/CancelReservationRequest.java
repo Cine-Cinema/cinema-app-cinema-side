@@ -4,8 +4,8 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
- * Reservation එකක් අවලංගු කිරීමේදී (Manager REST, Dev customer test, හෝ Kafka CANCEL)
- * විකල්ප හේතුවක් සහ අවශ්‍ය විට customerId ලබා දෙන Request DTO එකයි.
+ * Request DTO that holds an optional cancellation reason (and customerId when needed)
+ * for Manager REST, Dev customer tests, or Kafka CANCEL requests.
  */
 public class CancelReservationRequest {
 

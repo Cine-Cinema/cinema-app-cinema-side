@@ -17,9 +17,9 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 /**
  * Central Spring Security configuration for the stateless JWT-based REST API.
  *
- * <p>Stateless JWT ආරක්ෂණ දාමය ({@link SecurityFilterChain}) සකසන ප්‍රධාන පන්තියයි.
- * මෙහිදී පොදු (public) endpoints සහ JWT අවශ්‍ය (protected) endpoints වෙන් කර,
- * 401/403 දෝෂ JSON ආකාරයෙන් ආපසු යවයි.
+ * <p>Sets up the stateless JWT security chain ({@link SecurityFilterChain}).
+ * It splits public endpoints from protected endpoints that need a JWT,
+ * and returns 401/403 errors as JSON.
  */
 @Configuration
 @EnableWebSecurity

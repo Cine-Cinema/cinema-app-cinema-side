@@ -18,12 +18,12 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * කාලය ඉකුත් වූ (ආරම්භක වේලාව පසු වූ හෝ ආරම්භ වූ) {@code active = true} showtimes
- * ස්වයංක්‍රීයව deactivate කර Kafka catalog snapshot යාවත්කාලීන කරන Service පන්තියයි.
+ * Service that automatically turns off expired {@code active = true} showtimes
+ * (once their start time has arrived or passed) and updates the Kafka catalog snapshot.
  *
- * <p>Scheduler එක මෙම service හි methods proxy හරහා අමතන බැවින් සෑම showtime
- * deactivation එකක්ම ස්වාධීන {@code @Transactional} transaction එකක් තුළ සිදු වී
- * commit වූ පසු {@code CatalogAfterCommitListener} මඟින් Kafka වෙත යවයි.
+ * <p>Because the scheduler calls this service through Spring's proxy, each showtime is turned
+ * off in its own {@code @Transactional} transaction and sent to Kafka after commit by
+ * {@code CatalogAfterCommitListener}.
  */
 @Service
 public class ShowtimeLifecycleService {
@@ -35,7 +35,7 @@ public class ShowtimeLifecycleService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Default Asia/Colombo clock භාවිතා කරන backward-compatible constructor එක. */
+    /** Backward-compatible constructor that uses the default Asia/Colombo clock. */
     public ShowtimeLifecycleService(
             ShowtimeRepository showtimeRepository,
             ApplicationEventPublisher eventPublisher
@@ -59,10 +59,10 @@ public class ShowtimeLifecycleService {
     }
 
     /**
-     * දැනට {@code active = true} ලෙස පවතින නමුත් booking වලංගු කාලය අවසන් වූ
-     * ({@code currentTime >= showtimeStart}) showtimes වල IDs සොයා දෙයි.
+     * Finds IDs of showtimes that are still {@code active = true} even though booking time
+     * has ended ({@code currentTime >= showtimeStart}).
      *
-     * <p>දැනටමත් {@code active = false} rows කියවන්නේ හෝ update කරන්නේ නැත.
+     * <p>Does not read or update rows that are already {@code active = false}.
      */
     @Transactional(readOnly = true)
     public List<Long> findExpiredActiveShowtimeIds() {
@@ -75,7 +75,7 @@ public class ShowtimeLifecycleService {
                             showtime.getShowDate(),
                             showtime.getShowTime()
                     );
-                    // currentTime < showtimeStart නොවේ නම් (start වී හෝ අවසන් වී නම්) deactivate කළ යුතුය
+                    // Deactivate if currentTime is at or after showtimeStart (already started or ended)
                     return !now.isBefore(start);
                 })
                 .map(Showtime::getId)
@@ -83,14 +83,14 @@ public class ShowtimeLifecycleService {
     }
 
     /**
-     * තනි showtime එකක් සඳහා pessimistic lock ලබාගෙන, තවමත් {@code active = true} සහ
-     * {@code currentTime >= showtimeStart} නම් පමණක් {@code active = false} ලෙස සටහන් කරයි.
+     * Acquires a pessimistic lock on one showtime and sets {@code active = false} only if
+     * it is still {@code active = true} and {@code currentTime >= showtimeStart}.
      *
-     * <p>වෙනත් කිසිදු field එකක් (price, showDate, showTime, totalSeats) වෙනස් නොකරයි.
-     * Commit වූ පසු {@link CatalogRefreshRequestedEvent} publish කරයි.
+     * <p>Does not change any other field (price, showDate, showTime, totalSeats).
+     * Publishes {@link CatalogRefreshRequestedEvent} after commit.
      *
-     * @param showtimeId පරීක්ෂා කළ යුතු showtime ID එක
-     * @return සැබෑවටම deactivate කළේ නම් {@code true}; නැතහොත් {@code false}
+     * @param showtimeId showtime ID to check
+     * @return {@code true} if it was deactivated; otherwise {@code false}
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean deactivateShowtimeIfExpired(Long showtimeId) {
@@ -107,7 +107,7 @@ public class ShowtimeLifecycleService {
 
         Showtime showtime = optionalShowtime.get();
 
-        // දැනටමත් inactive නම් නැවත update කිරීමෙන් වළකින්න
+        // Skip updating if it is already inactive
         if (!showtime.isActive()) {
             return false;
         }
@@ -118,7 +118,7 @@ public class ShowtimeLifecycleService {
                 showtime.getShowTime()
         );
 
-        // Lock ලබා ගැනීමට පෙර manager කෙනෙකු showtime එක අනාගත වේලාවකට වෙනස් කර ඇත්නම් නවත්වන්න
+        // Stop if a manager moved the showtime to a future time before we got the lock
         if (now.isBefore(start)) {
             return false;
         }
@@ -126,7 +126,7 @@ public class ShowtimeLifecycleService {
         showtime.setActive(false);
         showtimeRepository.saveAndFlush(showtime);
 
-        // Transaction commit වූ පසු CatalogAfterCommitListener හරහා cinema.catalog වෙත යවයි
+        // Sent to cinema.catalog via CatalogAfterCommitListener after the transaction commits
         eventPublisher.publishEvent(new CatalogRefreshRequestedEvent(showtime.getId()));
 
         logger.info("Automatically deactivated expired showtime: id={}", showtime.getId());

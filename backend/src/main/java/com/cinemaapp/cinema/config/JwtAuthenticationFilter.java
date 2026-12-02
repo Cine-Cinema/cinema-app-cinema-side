@@ -20,10 +20,10 @@ import java.util.List;
 /**
  * Servlet filter that authenticates incoming HTTP requests using a JWT Bearer token.
  *
- * <p>සෑම HTTP request එකකම {@code Authorization: Bearer <token>} header එක පරීක්ෂා කර,
- * වලංගු JWT එකක් ඇත්නම් {@code SecurityContextHolder} තුළ {@code cinemaId} සහ
- * {@code ROLE_CINEMA_MANAGER} සකසයි. {@link OncePerRequestFilter} නිසා request
- * එකකට එක් වරක් පමණක් ක්‍රියාත්මක වේ.
+ * <p>Checks the {@code Authorization: Bearer <token>} header on each HTTP request.
+ * If the JWT is valid, it saves {@code cinemaId} and {@code ROLE_CINEMA_MANAGER} in
+ * {@code SecurityContextHolder}. Because it extends {@link OncePerRequestFilter}, it runs
+ * only once per request.
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 

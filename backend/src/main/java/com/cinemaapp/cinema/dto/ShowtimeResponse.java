@@ -7,12 +7,12 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * ShowtimeController මඟින් REST API client (React Manager UI) වෙත ආපසු යවන Showtime DTO එකයි.
+ * Showtime DTO returned by ShowtimeController to the REST API client (React Manager UI).
  *
- * <p>{@link com.cinemaapp.cinema.entity.Showtime} entity හි දත්ත, චිත්‍රපටයේ නම,
- * ගණනය කළ {@code endDate}/{@code endTime}, කාලානුරූපී {@code lifecycleStatus}
- * ({@code UPCOMING}, {@code IN_PROGRESS}, {@code COMPLETED}), සහ සැබෑවටම ප්‍රවේශපත්‍ර
- * වෙන්කළ හැකිද යන්න දැක්වෙන {@code bookable} අගය මෙහි අඩංගු වේ.
+ * <p>Includes {@link com.cinemaapp.cinema.entity.Showtime} fields, the movie title, calculated
+ * {@code endDate}/{@code endTime}, time-based {@code lifecycleStatus}
+ * ({@code UPCOMING}, {@code IN_PROGRESS}, {@code COMPLETED}), and {@code bookable}
+ * (whether seats can actually be booked right now).
  */
 public class ShowtimeResponse {
 
@@ -36,7 +36,7 @@ public class ShowtimeResponse {
     private final boolean bookable;
 
     /**
-     * Backward-compatible constructor (lifecycleStatus සහ bookable පසුව compute නොකරන legacy callers සඳහා).
+     * Backward-compatible constructor for older callers that do not pass lifecycleStatus or bookable.
      */
     public ShowtimeResponse(
             Long id,

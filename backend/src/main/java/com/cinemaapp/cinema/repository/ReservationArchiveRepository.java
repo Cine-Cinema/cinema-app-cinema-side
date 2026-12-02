@@ -6,8 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 /**
- * ස්ථිරව මකා දැමූ showtimes/movies වල ආරක්ෂා කළ reservation සහ payment ඉතිහාසය
- * ({@code reservation_archive}) කියවීමට හා සුරැකීමට ඇති Repository interface එකයි.
+ * Repository interface for reading and saving archived reservation and payment history
+ * ({@code reservation_archive}) from permanently deleted showtimes or movies.
  */
 public interface ReservationArchiveRepository
         extends JpaRepository<ReservationArchive, String> {

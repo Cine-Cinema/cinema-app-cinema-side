@@ -130,11 +130,11 @@ public class ReservationResultProducer {
     }
 
     /**
-     * Customer cancellation ඉල්ලීමක තීරණය {@code reservation.results} topic එකට publish කරයි.
+     * Publishes the result of a customer cancellation request to the {@code reservation.results} topic.
      *
-     * <p>වැදගත්: {@code REJECTED} status එක overwrite නොකර {@code action="CANCEL"} සහ
-     * {@code outcome="ACCEPTED" | "REJECTED"} සමඟ සැබෑ authoritative {@code status}
-     * ({@code CANCELLED} හෝ {@code PAID}) යවයි.
+     * <p>Important: sends {@code action="CANCEL"} and {@code outcome="ACCEPTED" | "REJECTED"}
+     * together with the real {@code status} ({@code CANCELLED} or {@code PAID}), without
+     * overwriting it with {@code REJECTED}.
      */
     public void publishCancellationResult(ReservationCancellationResult result) {
         if (result == null || result.getReservationId() == null) {

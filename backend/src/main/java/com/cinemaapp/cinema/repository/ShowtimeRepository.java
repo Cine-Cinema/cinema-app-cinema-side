@@ -13,41 +13,41 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * {@link Showtime} සඳහා Spring Data JPA repository අතුරුමුහුණත.
+ * Spring Data JPA repository for {@link Showtime}.
  *
- * <p>Showtimes ලැයිස්තුගත කිරීම සඳහා derived query methods ද, {@code reservation}
- * සහ {@code reservation_seat} වගු පරීක්ෂා කිරීම සඳහා native PostgreSQL queries ද,
- * concurrent write ගැටුම් වැළැක්වීම සඳහා pessimistic write lock method එකක් ද මෙහි අඩංගු වේ.
+ * <p>Includes derived queries to list showtimes, native PostgreSQL queries to check
+ * {@code reservation} and {@code reservation_seat} tables, and a pessimistic write lock
+ * method to prevent conflicting updates at the same time.
  */
 public interface ShowtimeRepository
         extends JpaRepository<Showtime, Long> {
 
     /**
-     * ලබා දෙන දිනයක ඇති සියලුම showtimes ආරම්භක වේලාව අනුව පිළිවෙළට ලබාගනී.
+     * Gets all showtimes on a given date, sorted by start time.
      *
-     * @param showDate පරීක්ෂා කරන දිනය
-     * @return {@code show_time} අනුපිළිවෙළින් showtimes ලැයිස්තුව
+     * @param showDate date to check
+     * @return list of showtimes ordered by {@code show_time}
      */
     List<Showtime> findByShowDateOrderByShowTimeAsc(
             LocalDate showDate
     );
 
     /**
-     * එක් චිත්‍රපටයකට අදාළ සියලුම showtimes දිනය හා වේලාව අනුව පිළිවෙළට ලබාගනී.
+     * Gets all showtimes for one movie, sorted by date and time.
      *
-     * @param movieId ඉලක්ක චිත්‍රපටයේ ID එක
-     * @return {@code show_date}, {@code show_time} අනුපිළිවෙළින් showtimes ලැයිස්තුව
+     * @param movieId ID of the movie
+     * @return list of showtimes ordered by {@code show_date} and {@code show_time}
      */
     List<Showtime> findByMovieIdOrderByShowDateAscShowTimeAsc(
             Long movieId
     );
 
     /**
-     * නිශ්චිත චිත්‍රපටයකට හා දිනයකට අදාළ showtimes ආරම්භක වේලාව අනුව ලබාගනී.
+     * Gets showtimes for one movie on a specific date, sorted by start time.
      *
-     * @param movieId  චිත්‍රපට ID එක
-     * @param showDate තිරගත වන දිනය
-     * @return {@code show_time} අනුපිළිවෙළින් showtimes ලැයිස්තුව
+     * @param movieId  movie ID
+     * @param showDate screening date
+     * @return list of showtimes ordered by {@code show_time}
      */
     List<Showtime> findByMovieIdAndShowDateOrderByShowTimeAsc(
             Long movieId,
@@ -55,16 +55,15 @@ public interface ShowtimeRepository
     );
 
     /**
-     * Showtime එකක් සඳහා දැනට සක්‍රිය/සම්මත bookings ({@code CONFIRMED} හෝ {@code PAID})
-     * ගණන native SQL මඟින් ගණනය කරයි.
+     * Counts active/committed bookings ({@code CONFIRMED} or {@code PAID}) for a showtime
+     * using native SQL.
      *
-     * <p>{@code REJECTED} සහ {@code CANCELLED} bookings ගණන් නොගනී. පාරිභෝගිකයන්ට
-     * සක්‍රිය ටිකට්පත් ඇති විට movie, schedule, හෝ row layout වෙනස් කිරීම වැළැක්වීමට
-     * (නමුත් ticket මිල වෙනම {@code updateShowtimePrice} හරහා යාවත්කාලීන කළ හැක)
-     * {@code ShowtimeService} මෙය භාවිතා කරයි.
+     * <p>Ignores {@code REJECTED} and {@code CANCELLED} bookings. Used by {@code ShowtimeService}
+     * to block changes to movie, schedule, or row layout when customers hold active tickets
+     * (ticket price can still be changed separately via {@code updateShowtimePrice}).
      *
-     * @param showtimeId පරීක්ෂා කරන showtime ID එක
-     * @return {@code CONFIRMED} හෝ {@code PAID} reservations ගණන
+     * @param showtimeId showtime ID to check
+     * @return number of {@code CONFIRMED} or {@code PAID} reservations
      */
     @Query(
             value = """
@@ -80,15 +79,15 @@ public interface ShowtimeRepository
     );
 
     /**
-     * Showtime එකක {@code CONFIRMED} හෝ {@code PAID} reservation එකකින් දැනට වෙන් කර ඇති
-     * විශාලතම ආසන අංකය සොයා ගනී.
+     * Finds the highest seat number currently booked in a {@code CONFIRMED} or {@code PAID}
+     * reservation for a showtime.
      *
-     * <p>Active {@code reservation_seat} වගුව {@code reservation} සමඟ join කර, bookings නැති විට
-     * {@code COALESCE(..., 0)} මඟින් {@code 0} ලබා දේ. දැනට වෙන් කර ඇති ආසන අංකයට වඩා
-     * {@code totalSeats} අඩු කිරීම වැළැක්වීමට භාවිතා වේ.
+     * <p>Joins active {@code reservation_seat} rows with {@code reservation} and returns {@code 0}
+     * via {@code COALESCE(..., 0)} if there are no bookings. Used to prevent reducing
+     * {@code totalSeats} below a seat that is already booked.
      *
-     * @param showtimeId showtime ID එක
-     * @return වෙන් කර ඇති ඉහළම ආසන අංකය, හෝ නැත්නම් {@code 0}
+     * @param showtimeId showtime ID
+     * @return highest booked seat number, or {@code 0} if none
      */
     @Query(
             value = """
@@ -106,15 +105,15 @@ public interface ShowtimeRepository
     );
 
     /**
-     * Showtime එකක දැනට {@code CONFIRMED} හෝ {@code PAID} ලෙස වෙන් වී ඇති සියලුම ආසන අංක
-     * ආරෝහණ පිළිවෙළට ලබා දෙයි.
+     * Gets all seat numbers currently booked as {@code CONFIRMED} or {@code PAID}
+     * for a showtime, sorted in ascending order.
      *
-     * <p>Seat map සහ Kafka catalog snapshot තුළ occupied ආසන පෙන්වීම සඳහා
-     * {@code REJECTED} හා {@code CANCELLED} rows ඉවත් කර {@code reservation_seat} +
-     * {@code reservation} join කරයි.
+     * <p>Joins {@code reservation_seat} and {@code reservation} while skipping
+     * {@code REJECTED} and {@code CANCELLED} rows, to show occupied seats in the seat map
+     * and Kafka catalog snapshot.
      *
-     * @param showtimeId showtime ID එක
-     * @return වෙන් කර ඇති ආසන අංක ලැයිස්තුව (ascending)
+     * @param showtimeId showtime ID
+     * @return sorted list of booked seat numbers (ascending)
      */
     @Query(
             value = """
@@ -134,20 +133,20 @@ public interface ShowtimeRepository
     );
 
     /**
-     * දැනට {@code active = true} ලෙස සටහන්ව ඇති සියලුම showtimes ලබාගනී.
+     * Gets all showtimes currently marked as {@code active = true}.
      *
-     * <p>{@code ShowtimeLifecycleService} මඟින් කාලය ඉකුත් වූ showtimes ස්වයංක්‍රීයව
-     * deactivate කිරීමේදී දැනටමත් inactive වූ rows නැවත නැවත update කිරීම වැළැක්වීමට මෙය භාවිතා වේ.
+     * <p>Used by {@code ShowtimeLifecycleService} when turning off expired showtimes
+     * so already inactive rows are not updated again.
      *
      * @return currently active showtime rows
      */
     List<Showtime> findByActiveTrue();
 
     /**
-     * Database write lock ({@code SELECT ... FOR UPDATE}) එකක් සමඟ Showtime row එක ලබාගනී.
+     * Loads a Showtime row with a database write lock ({@code SELECT ... FOR UPDATE}).
      *
-     * <p>එකම showtime එකට එකවර පැමිණෙන seat bookings, price updates, හෝ cancellations
-     * අනුක්‍රමිකව (serialized) සකසමින් race conditions හා deadlock වළක්වයි.
+     * <p>Makes simultaneous seat bookings, price updates, or cancellations run one after another
+     * for the same showtime so race conditions and deadlocks do not happen.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM Showtime s WHERE s.id = :showtimeId")

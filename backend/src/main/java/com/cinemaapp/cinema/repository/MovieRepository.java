@@ -11,7 +11,7 @@ import java.util.List;
 public interface MovieRepository extends JpaRepository<Movie, Long> {
 
     /**
-     * Archive තත්ත්වය අනුව චිත්‍රපට පෙරා ID අනුපිළිවෙළට ලබාගනී.
+     * Gets movies filtered by archived status, sorted by ID.
      */
     List<Movie> findByArchivedOrderByIdAsc(boolean archived);
 }

@@ -35,7 +35,7 @@ public class ReservationController {
     private final ManagerReservationService managerReservationService;
     private final ReservationCancellationService reservationCancellationService;
 
-    /** Legacy MVC tests සඳහා backward-compatible constructor. */
+    /** Backward-compatible constructor for legacy MVC tests. */
     public ReservationController(
             ManagerReservationService managerReservationService
     ) {
@@ -99,12 +99,12 @@ public class ReservationController {
     }
 
     /**
-     * ගෙවා නොමැති ({@code CONFIRMED}) booking එකක් Cinema Manager විසින් අවලංගු කර
-     * ආසන නිදහස් කරයි (idempotent if already {@code CANCELLED}; {@code PAID} හෝ {@code REJECTED} 409 ලෙස block වේ).
+     * Lets the Cinema Manager cancel an unpaid ({@code CONFIRMED}) booking and free its seats
+     * (safe to repeat if already {@code CANCELLED}; {@code PAID} or {@code REJECTED} fails with 409).
      *
-     * @param reservationId booking UUID string එක
-     * @param request       විකල්ප cancellation හේතුව
-     * @return යාවත්කාලීන වූ {@link ManagerReservationResponse}
+     * @param reservationId booking UUID string
+     * @param request       optional cancellation reason
+     * @return updated {@link ManagerReservationResponse}
      */
     @PostMapping("/{reservationId}/cancel")
     public ResponseEntity<ManagerReservationResponse> cancelReservation(
@@ -119,7 +119,7 @@ public class ReservationController {
     }
 
     /**
-     * ස්ථිරව මකා දැමූ showtimes/movies වල ආරක්ෂිත ගෙවීම් හා booking ඉතිහාසය ලබා දෙයි.
+     * Returns saved payment and booking history for permanently deleted showtimes or movies.
      */
     @GetMapping("/archive")
     public ResponseEntity<List<ReservationArchive>> listArchivedReservations() {

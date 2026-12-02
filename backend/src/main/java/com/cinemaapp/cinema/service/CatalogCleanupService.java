@@ -35,19 +35,18 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * කල් ඉකුත් වූ (completed) showtimes ස්ථිරව මකා දැමීම ({@code DELETE /api/showtimes/{id}})
- * සහ archived චිත්‍රපට සියලු දරුවන් සමඟ ආරක්ෂිතව ඉවත් කිරීම ({@code POST /api/movies/{id}/purge})
- * සිදු කරන Service පන්තියයි.
+ * Service that permanently deletes finished showtimes ({@code DELETE /api/showtimes/{id}})
+ * and safely purges archived movies with all their child data ({@code POST /api/movies/{id}/purge}).
  *
- * <p>ආරක්ෂක නීති:
+ * <p>Safety rules:
  * <ol>
- *   <li>Upcoming හෝ In-progress showtimes කිසිවිටෙකත් delete කළ නොහැක.</li>
- *   <li>Unsettled ({@code CONFIRMED}, ගෙවා නොමැති) bookings ඇත්නම් delete අවහිර කරයි.</li>
- *   <li>{@code PAID}, {@code CANCELLED}, {@code REJECTED} booking සහ ගෙවීම් ඉතිහාසය
- *       මකා දැමීමට පෙර {@code reservation_archive} වගුවේ ස්ථිරව snapshot කරයි.</li>
- *   <li>Global lock order: {@code Showtime} rows ID අනුපිළිවෙළට write lock කරයි.</li>
- *   <li>Foreign key order අනුව child rows ({@code reservation_seat} → {@code reservation_seat_history}
- *       → {@code reservation} → {@code showtime} → {@code movie_image} → {@code movie}) මකයි.</li>
+ *   <li>Upcoming or in-progress showtimes can never be deleted.</li>
+ *   <li>Deletion is blocked if there are unpaid ({@code CONFIRMED}) bookings.</li>
+ *   <li>Saves {@code PAID}, {@code CANCELLED}, and {@code REJECTED} booking and payment history
+ *       in {@code reservation_archive} before deleting.</li>
+ *   <li>Global lock order: write-locks {@code Showtime} rows in ID order.</li>
+ *   <li>Deletes child rows in foreign-key order ({@code reservation_seat} → {@code reservation_seat_history}
+ *       → {@code reservation} → {@code showtime} → {@code movie_image} → {@code movie}).</li>
  * </ol>
  */
 @Service
@@ -66,7 +65,7 @@ public class CatalogCleanupService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Default Asia/Colombo clock භාවිතා කරන convenience constructor එක. */
+    /** Convenience constructor that uses the default Asia/Colombo clock. */
     public CatalogCleanupService(
             MovieRepository movieRepository,
             MovieImageRepository movieImageRepository,
@@ -114,12 +113,12 @@ public class CatalogCleanupService {
     }
 
     /**
-     * සම්පූර්ණ වූ showtime එකක්, එහි historical records {@code reservation_archive} තුළ
-     * ආරක්ෂා කිරීමෙන් පසු database එකෙන් ස්ථිරව මකා දමයි.
+     * Permanently deletes a finished showtime from the database after saving its
+     * history in {@code reservation_archive}.
      */
     @Transactional
     public void deleteShowtime(Long showtimeId) {
-        // 1. සමගාමී booking/payment/cancellation වැළැක්වීමට showtime row එක lock කරයි
+        // 1. Lock the showtime row to prevent bookings, payments, or cancellations at the same time
         Showtime showtime = showtimeRepository.findByIdForUpdate(showtimeId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Showtime not found with id: " + showtimeId
@@ -138,7 +137,7 @@ public class CatalogCleanupService {
         showtimeRepository.delete(showtime);
         showtimeRepository.flush();
 
-        // AFTER_COMMIT listener හට tombstone සංඥාව යැවීමට event publish කරයි
+        // Publish an event so the AFTER_COMMIT listener sends a tombstone signal
         eventPublisher.publishEvent(new CatalogShowtimeDeletedEvent(showtimeId));
 
         logger.info(
@@ -149,8 +148,8 @@ public class CatalogCleanupService {
     }
 
     /**
-     * දැනටමත් archive කර ඇති චිත්‍රපටයක්, එහි සියලුම completed showtimes, poster,
-     * සහ child records එක් transaction එකක් තුළ ස්ථිරව purge කරයි.
+     * Permanently purges an archived movie along with all its finished showtimes,
+     * poster, and child records in one transaction.
      */
     @Transactional
     public MoviePurgeResponse purgeMovie(Long movieId) {
@@ -168,7 +167,7 @@ public class CatalogCleanupService {
 
         LocalDateTime now = LocalDateTime.now(clock);
 
-        // 1. Deadlock වැළැක්වීමට ID අනුපිළිවෙළට showtimes සියල්ල write-lock කරයි
+        // 1. Write-lock all showtimes in ID order to prevent deadlocks
         List<Showtime> showtimes = showtimeRepository
                 .findByMovieIdOrderByShowDateAscShowTimeAsc(movieId)
                 .stream()
@@ -185,7 +184,7 @@ public class CatalogCleanupService {
             lockedShowtimes.add(locked);
         }
 
-        // 2. සෑම showtime එකකම historical records archive කර child tables පිළිවෙළින් මකයි
+        // 2. Archive history for each showtime and delete child tables in order
         int totalArchivedReservations = 0;
         List<Long> deletedShowtimeIds = new ArrayList<>();
         for (Showtime lockedShowtime : lockedShowtimes) {
@@ -198,7 +197,7 @@ public class CatalogCleanupService {
             showtimeRepository.flush();
         }
 
-        // 3. Movie poster එකක් තිබේ නම් මකා දමයි
+        // 3. Delete the movie poster if one exists
         boolean posterDeleted = false;
         if (movieImageRepository.existsById(movieId)) {
             movieImageRepository.deleteById(movieId);
@@ -206,12 +205,12 @@ public class CatalogCleanupService {
             posterDeleted = true;
         }
 
-        // 4. අවසානයේ parent Movie row එක මකා දමයි
+        // 4. Finally delete the parent Movie row
         String movieTitle = movie.getTitle();
         movieRepository.delete(movie);
         movieRepository.flush();
 
-        // 5. Commit වූ පසු deleted showtime IDs සඳහා deletion events publish කරයි
+        // 5. Publish deletion events for the deleted showtime IDs after commit
         for (Long deletedId : deletedShowtimeIds) {
             eventPublisher.publishEvent(new CatalogShowtimeDeletedEvent(deletedId));
         }
@@ -245,7 +244,7 @@ public class CatalogCleanupService {
         );
         LocalDateTime end = start.plusMinutes(movie.getDurationMinutes());
 
-        // Upcoming හෝ In-progress screenings කිසිවිටෙකත් delete කළ නොහැක
+        // Upcoming or in-progress screenings can never be deleted
         if (now.isBefore(end)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -254,7 +253,7 @@ public class CatalogCleanupService {
             );
         }
 
-        // ගෙවා නොමැති / අවලංගු නොකළ (unsettled) CONFIRMED reservations ඇත්නම් අවහිර කරයි
+        // Block deletion if there are unpaid or uncancelled CONFIRMED reservations
         List<Reservation> unsettled = reservationRepository.findByShowtimeIdAndStatusIn(
                 showtime.getId(),
                 List.of(ReservationStatus.CONFIRMED)

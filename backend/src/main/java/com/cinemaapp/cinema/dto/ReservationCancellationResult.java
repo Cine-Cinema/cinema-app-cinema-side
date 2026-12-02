@@ -6,13 +6,12 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Reservation cancellation මෙහෙයුමක ප්‍රතිඵලය නිරූපණය කරන DTO එකයි.
+ * DTO that holds the result of cancelling a reservation.
  *
- * <p>වැදගත්: {@code outcome} මඟින් අවලංගු කිරීම පිළිගත්තාද ({@code ACCEPTED}) නැතහොත්
- * ප්‍රතික්ෂේප කළාද ({@code REJECTED}) යන්න පෙන්වන අතර, {@code status} මඟින් Cinema DB හි
- * වර්තමාන authoritative booking තත්ත්වය (උදා: {@code CANCELLED}, හෝ ගෙවා තිබුණි නම්
- * {@code PAID}) නිවැරදිව දක්වයි. එමඟින් පෙර confirmed booking එකක් cancel කිරීමට ගොස්
- * reject වූ විට {@code REJECTED} ලෙස වරදවා වටහා ගැනීම වළකී.
+ * <p>Important: {@code outcome} shows whether the cancellation was accepted ({@code ACCEPTED})
+ * or rejected ({@code REJECTED}), while {@code status} shows the real booking status in the
+ * Cinema database (such as {@code CANCELLED}, or {@code PAID} if it was already paid).
+ * This keeps a rejected cancel request on a paid booking from being misread as a {@code REJECTED} booking.
  */
 public class ReservationCancellationResult {
 

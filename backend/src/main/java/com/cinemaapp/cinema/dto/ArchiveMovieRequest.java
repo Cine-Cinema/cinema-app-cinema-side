@@ -3,8 +3,7 @@ package com.cinemaapp.cinema.dto;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * {@code PATCH /api/movies/{id}/archive} මඟින් චිත්‍රපටයක් archive හෝ unarchive
- * කිරීමට භාවිතා කරන Request DTO එකයි.
+ * Request DTO used to archive or unarchive a movie via {@code PATCH /api/movies/{id}/archive}.
  */
 public class ArchiveMovieRequest {
 
