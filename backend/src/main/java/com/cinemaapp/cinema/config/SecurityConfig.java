@@ -66,11 +66,21 @@ public class SecurityConfig {
 
                         // Public authentication endpoints so a cinema manager can register or log in
                         .requestMatchers(
+
                                 HttpMethod.POST,
+
                                 "/api/auth/register",
+
                                 "/api/auth/login",
+
                                 "/api/auth/verify-email",
-                                "/api/auth/resend-verification"
+
+                                "/api/auth/resend-verification",
+
+                                "/api/auth/forgot-password",
+
+                                "/api/auth/reset-password"
+
                         ).permitAll()
 
                         // The Daily Report endpoint uses its own secret-header authentication.

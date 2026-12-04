@@ -22,6 +22,27 @@ public class AuthRateLimiter {
     private final Clock clock;
 
     private final FixedWindowRateLimiter<String>
+            forgotPasswordEmailLimiter =
+            new FixedWindowRateLimiter<>(
+                    3,
+                    FIFTEEN_MINUTES
+            );
+
+    private final FixedWindowRateLimiter<String>
+            forgotPasswordIpLimiter =
+            new FixedWindowRateLimiter<>(
+                    10,
+                    FIFTEEN_MINUTES
+            );
+
+    private final FixedWindowRateLimiter<String>
+            resetPasswordIpLimiter =
+            new FixedWindowRateLimiter<>(
+                    20,
+                    FIFTEEN_MINUTES
+            );
+
+    private final FixedWindowRateLimiter<String>
             registrationIpLimiter =
             new FixedWindowRateLimiter<>(5, 60 * 60_000L);
 
@@ -126,6 +147,8 @@ public class AuthRateLimiter {
         }
     }
 
+
+
     public void checkRegistration(String ipAddress) {
 
         if (!registrationIpLimiter.tryAcquire(
@@ -165,6 +188,57 @@ public class AuthRateLimiter {
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,
                     "Too many verification email requests"
+            );
+        }
+    }
+
+    public void checkForgotPassword(
+            String email,
+            String ipAddress
+    ) {
+
+        String normalizedEmail = email
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        long now = clock.millis();
+
+        boolean allowed =
+                forgotPasswordIpLimiter.tryAcquire(
+                        ipAddress,
+                        now
+                )
+                        &&
+                        forgotPasswordEmailLimiter.tryAcquire(
+                                normalizedEmail,
+                                now
+                        );
+
+        if (!allowed) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many password recovery requests. " +
+                            "Please try again later."
+            );
+        }
+    }
+
+
+    public void checkResetPassword(String ipAddress) {
+
+        boolean allowed =
+                resetPasswordIpLimiter.tryAcquire(
+                        ipAddress,
+                        clock.millis()
+                );
+
+        if (!allowed) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many password reset requests. " +
+                            "Please try again later."
             );
         }
     }

@@ -65,6 +65,63 @@ public class AuthController {
                 .body(response);
     }
 
+    // ========================================
+// FORGOT PASSWORD
+// ========================================
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<AuthMessageResponse> forgotPassword(
+
+            @Valid @RequestBody ForgotPasswordRequest request,
+
+            HttpServletRequest httpRequest
+
+    ) {
+
+        authRateLimiter.checkForgotPassword(
+
+                request.email(),
+
+                httpRequest.getRemoteAddr()
+        );
+
+
+        AuthMessageResponse response =
+                authService.forgotPassword(request);
+
+
+        return ResponseEntity
+
+                .accepted()
+
+                .body(response);
+    }
+
+    // ========================================
+// RESET PASSWORD
+// ========================================
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<AuthMessageResponse> resetPassword(
+
+            @Valid @RequestBody ResetPasswordRequest request,
+
+            HttpServletRequest httpRequest
+
+    ) {
+
+        authRateLimiter.checkResetPassword(
+
+                httpRequest.getRemoteAddr()
+        );
+
+
+        return ResponseEntity.ok(
+
+                authService.resetPassword(request)
+        );
+    }
+
 
     // ========================================
     // VERIFY EMAIL

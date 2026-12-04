@@ -360,6 +360,18 @@ public class AuthChallengeService {
 
         onSuccess.accept(cinema);
 
+        // Invalidate outstanding challenges after password reset.
+
+        if (expectedPurpose == AuthChallengePurpose.RESET_PASSWORD) {
+
+            challengeRepository.invalidateAllChallenges(
+
+                    cinema.getId(),
+
+                    now
+            );
+        }
+
 
         // 10. Return the successful verification result.
 

@@ -9,6 +9,7 @@ import com.cinemaapp.cinema.exception.ResourceNotFoundException;
 import com.cinemaapp.cinema.service.JwtService;
 import com.cinemaapp.cinema.service.ManagerReservationService;
 import com.cinemaapp.cinema.service.ReservationCancellationService;
+import com.cinemaapp.cinema.kafka.ReservationResultProducer;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.any;
 /**
  * Sliced MVC and security tests for {@link ReservationController}.
  *
@@ -55,6 +59,9 @@ class ReservationControllerTest {
 
     @MockitoBean
     private JwtService jwtService;
+
+    @MockitoBean
+    private ReservationResultProducer reservationResultProducer;
 
     @Test
     void listReservations_withoutJwt_returns401() throws Exception {
@@ -175,5 +182,10 @@ class ReservationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.seatNumbers[0]").value(1));
+
+        verify(reservationResultProducer)
+                .publishCancellationResult(
+                        any(ReservationCancellationResult.class)
+                );
     }
 }
