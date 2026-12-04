@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.cinemaapp.cinema.dto.ReservationCancellationResult;
+import com.cinemaapp.cinema.kafka.ReservationResultProducer;
 
 import java.util.List;
 
@@ -34,21 +36,24 @@ public class ReservationController {
 
     private final ManagerReservationService managerReservationService;
     private final ReservationCancellationService reservationCancellationService;
+    private final ReservationResultProducer reservationResultProducer;
 
     /** Backward-compatible constructor for legacy MVC tests. */
     public ReservationController(
             ManagerReservationService managerReservationService
     ) {
-        this(managerReservationService, null);
+        this(managerReservationService, null, null);
     }
 
     @Autowired
     public ReservationController(
             ManagerReservationService managerReservationService,
-            ReservationCancellationService reservationCancellationService
+            ReservationCancellationService reservationCancellationService,
+            ReservationResultProducer reservationResultProducer
     ) {
         this.managerReservationService = managerReservationService;
         this.reservationCancellationService = reservationCancellationService;
+        this.reservationResultProducer = reservationResultProducer;
     }
 
     /**
@@ -109,10 +114,24 @@ public class ReservationController {
     @PostMapping("/{reservationId}/cancel")
     public ResponseEntity<ManagerReservationResponse> cancelReservation(
             @PathVariable String reservationId,
-            @Valid @RequestBody(required = false) CancelReservationRequest request
+            @Valid @RequestBody(required = false)
+            CancelReservationRequest request
     ) {
-        String reason = request != null ? request.getReason() : null;
-        reservationCancellationService.cancelByManager(reservationId, reason);
+        String reason = request != null
+                ? request.getReason()
+                : null;
+
+        // 1. Cancel reservation and release seats.
+        ReservationCancellationResult result =
+                reservationCancellationService.cancelByManager(
+                        reservationId,
+                        reason
+                );
+
+        // 2. Send cancellation result to Fan backend.
+        reservationResultProducer.publishCancellationResult(result);
+
+        // 3. Return updated reservation to Cinema frontend.
         return ResponseEntity.ok(
                 managerReservationService.getReservation(reservationId)
         );
@@ -127,4 +146,6 @@ public class ReservationController {
                 managerReservationService.listArchivedReservations()
         );
     }
+
+
 }
