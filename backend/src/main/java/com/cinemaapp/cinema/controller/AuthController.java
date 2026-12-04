@@ -1,68 +1,88 @@
 package com.cinemaapp.cinema.controller;
 
+import com.cinemaapp.cinema.auth.AuthRateLimiter;
 import com.cinemaapp.cinema.dto.CinemaResponse;
 import com.cinemaapp.cinema.dto.RegisterRequest;
-import com.cinemaapp.cinema.service.AuthService;
-import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 import com.cinemaapp.cinema.dto.LoginRequest;
 import com.cinemaapp.cinema.dto.LoginResponse;
+import com.cinemaapp.cinema.service.AuthService;
 
-/**
- * REST controller exposing public authentication endpoints for the cinema manager.
- *
- * <p>Public controller opened with {@code permitAll()} in
- * {@link com.cinemaapp.cinema.config.SecurityConfig} for manager registration
- * ({@code /api/auth/register}) and login to get a JWT ({@code /api/auth/login}).
- */
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
     private final AuthService authService;
 
-    public AuthController(AuthService authService) {
-        this.authService = authService;
-    }
+    private final AuthRateLimiter authRateLimiter;
 
-    /**
-     * Registers the cinema manager account (only one cinema account is permitted).
-     *
-     * <p>{@link Valid} triggers Bean Validation on {@link RegisterRequest} before this
-     * method executes, returning HTTP 400 with field errors if any constraint fails.
-     *
-     * @param request registration details from the JSON body
-     * @return HTTP 201 Created with the saved cinema profile (excluding password)
-     */
-    @PostMapping("/register")
-    public ResponseEntity<CinemaResponse> register(
-            @Valid @RequestBody RegisterRequest request
+
+    public AuthController(
+
+            AuthService authService,
+
+            AuthRateLimiter authRateLimiter
+
     ) {
 
-        CinemaResponse response = authService.register(request);
+        this.authService = authService;
+
+        this.authRateLimiter = authRateLimiter;
+    }
+
+
+    // Registration endpoint.
+
+    @PostMapping("/register")
+    public ResponseEntity<CinemaResponse> register(
+
+            @Valid @RequestBody RegisterRequest request
+
+    ) {
+
+        CinemaResponse response =
+                authService.register(request);
 
         return ResponseEntity
+
                 .status(HttpStatus.CREATED)
+
                 .body(response);
     }
 
-    /**
-     * Authenticates the cinema manager with email and password and returns a JWT Bearer token.
-     *
-     * @param request login credentials from the JSON body
-     * @return HTTP 200 OK containing the signed access token and token type
-     */
+
+    // Login endpoint with rate limiting.
+
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
-            @Valid @RequestBody LoginRequest request
+
+            @Valid @RequestBody LoginRequest request,
+
+            HttpServletRequest httpRequest
+
     ) {
 
-        LoginResponse response = authService.login(request);
+        // Check rate limits before checking credentials.
+
+        authRateLimiter.checkLogin(
+
+                request.getEmail(),
+
+                httpRequest.getRemoteAddr()
+
+        );
+
+
+        // Continue normal authentication.
+
+        LoginResponse response =
+                authService.login(request);
 
         return ResponseEntity.ok(response);
     }
