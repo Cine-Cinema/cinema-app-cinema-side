@@ -39,7 +39,7 @@ public class CinemaProfileService {
     @Transactional(readOnly = true)
     public CinemaResponse getProfile(Long cinemaId) {
 
-        Cinema cinema = cinemaRepository.findById(cinemaId)
+        Cinema cinema = cinemaRepository.findByIdForUpdate(cinemaId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Cinema account not found"
@@ -64,7 +64,7 @@ public class CinemaProfileService {
             UpdateCinemaProfileRequest request
     ) {
 
-        Cinema cinema = cinemaRepository.findById(cinemaId)
+        Cinema cinema = cinemaRepository.findByIdForUpdate(cinemaId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Cinema account not found"
@@ -74,15 +74,13 @@ public class CinemaProfileService {
                 .trim()
                 .toLowerCase(Locale.ROOT);
 
-        // Allow keeping the same email on this account, but reject collisions with any other account
-        cinemaRepository.findByEmail(email).ifPresent(existingCinema -> {
-            if (!existingCinema.getId().equals(cinemaId)) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "This email is already registered"
-                );
-            }
-        });
+        if (!email.equals(cinema.getEmail())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Login email cannot be changed directly"
+            );
+        }
 
         // Update profile fields; convert blank addresses to null so empty strings aren't stored
         cinema.setName(request.getName().trim());
@@ -94,7 +92,7 @@ public class CinemaProfileService {
                         : request.getAddress().trim()
         );
 
-        cinema.setEmail(email);
+
 
         // Save updated cinema
         Cinema updatedCinema = cinemaRepository.save(cinema);

@@ -21,6 +21,22 @@ public class AuthRateLimiter {
 
     private final Clock clock;
 
+    private final FixedWindowRateLimiter<String>
+            registrationIpLimiter =
+            new FixedWindowRateLimiter<>(5, 60 * 60_000L);
+
+    private final FixedWindowRateLimiter<String>
+            resendEmailLimiter =
+            new FixedWindowRateLimiter<>(3, FIFTEEN_MINUTES);
+
+    private final FixedWindowRateLimiter<String>
+            resendIpLimiter =
+            new FixedWindowRateLimiter<>(10, FIFTEEN_MINUTES);
+
+    private final FixedWindowRateLimiter<String>
+            verifyEmailIpLimiter =
+            new FixedWindowRateLimiter<>(30, FIFTEEN_MINUTES);
+
 
     private final FixedWindowRateLimiter<String>
             loginEmailLimiter =
@@ -106,6 +122,64 @@ public class AuthRateLimiter {
                     "Too many login requests. " +
                             "Please try again later."
 
+            );
+        }
+    }
+
+    public void checkRegistration(String ipAddress) {
+
+        if (!registrationIpLimiter.tryAcquire(
+                ipAddress,
+                clock.millis()
+        )) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many registration requests"
+            );
+        }
+    }
+
+
+    public void checkResendVerification(
+            String email,
+            String ipAddress
+    ) {
+
+        String normalizedEmail = email
+                .trim()
+                .toLowerCase(Locale.ROOT);
+
+        long now = clock.millis();
+
+        boolean allowed =
+                resendIpLimiter.tryAcquire(ipAddress, now)
+                        &&
+                        resendEmailLimiter.tryAcquire(
+                                normalizedEmail,
+                                now
+                        );
+
+        if (!allowed) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many verification email requests"
+            );
+        }
+    }
+
+
+    public void checkVerifyEmail(String ipAddress) {
+
+        if (!verifyEmailIpLimiter.tryAcquire(
+                ipAddress,
+                clock.millis()
+        )) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many email verification requests"
             );
         }
     }
