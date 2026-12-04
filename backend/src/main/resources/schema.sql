@@ -1,8 +1,28 @@
+-- =====================================================================
+-- CINE CINEMA — COMPLETE POSTGRESQL SCHEMA (FRESH DATABASE INSTALL)
+-- =====================================================================
+-- Purpose:
+--   Creates all tables, foreign keys, check constraints, and indexes
+--   required by the Cinema-Side Spring Boot backend on a fresh database.
+--
+-- Important:
+--   - application.properties sets spring.jpa.hibernate.ddl-auto=none and
+--     spring.sql.init.mode=never, so tables are managed manually via psql.
+--   - For UPGRADING an existing database that already ran V1/V2, run:
+--     backend/src/main/resources/db/migration/V3__authentication_security.sql
+--     instead of modifying existing tables destructively.
+-- =====================================================================
+
+
 -- =========================================
 -- TABLE 1: CINEMA
 -- =========================================
--- Stores the single cinema manager account used for JWT authentication and venue profile management.
--- password holds a BCrypt hash, and email is enforced unique at the database level.
+-- Stores authorized cinema manager accounts used for JWT authentication and
+-- shared single-hall venue profile management.
+--   - password stores a BCrypt hash (never plain text).
+--   - email is normalized to lowercase and enforced unique.
+--   - email_verified starts FALSE until the manager confirms via /verify-email.
+--   - auth_version increments on password reset and server-side logout to revoke old JWTs.
 
 CREATE TABLE IF NOT EXISTS cinema (
     id BIGSERIAL PRIMARY KEY,
@@ -13,13 +33,64 @@ CREATE TABLE IF NOT EXISTS cinema (
 
     email VARCHAR(100) NOT NULL UNIQUE,
 
-    password VARCHAR(100) NOT NULL
+    password VARCHAR(100) NOT NULL,
+
+    email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+
+    auth_version BIGINT NOT NULL DEFAULT 0
 );
 
 
+-- =========================================
+-- TABLE 2: AUTH_CHALLENGE
+-- =========================================
+-- Stores single-use authentication challenges for email verification,
+-- password resets, and Step 2 login OTP verification.
+--   - Raw secrets/OTPs are NEVER stored; secret_digest holds an HMAC-SHA256 hex digest.
+--   - auth_version binds each challenge to the manager's current session version.
+--   - consumed_at records single-use redemption or invalidation timestamp.
+--   - failed_attempts tracks wrong OTP/token tries (blocked at 5 attempts).
+
+CREATE TABLE IF NOT EXISTS auth_challenge (
+    id UUID PRIMARY KEY,
+
+    cinema_id BIGINT NOT NULL REFERENCES cinema(id) ON DELETE CASCADE,
+
+    purpose VARCHAR(30) NOT NULL,
+
+    target_email VARCHAR(100) NOT NULL,
+
+    secret_digest VARCHAR(64) NOT NULL,
+
+    auth_version BIGINT NOT NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    expires_at TIMESTAMPTZ NOT NULL,
+
+    consumed_at TIMESTAMPTZ,
+
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+
+    CHECK (purpose IN ('VERIFY_EMAIL', 'RESET_PASSWORD', 'LOGIN_OTP')),
+
+    CHECK (failed_attempts >= 0),
+
+    CHECK (expires_at > created_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_challenge_cinema_purpose
+    ON auth_challenge(cinema_id, purpose);
+
+CREATE INDEX IF NOT EXISTS idx_auth_challenge_expiration
+    ON auth_challenge(expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_auth_challenge_consumed_at
+    ON auth_challenge(consumed_at);
+
 
 -- =========================================
--- TABLE 2: MOVIE
+-- TABLE 3: MOVIE
 -- =========================================
 -- Stores the cinema's movie catalog. duration_minutes must be positive because ShowtimeService
 -- adds it to show_time to calculate screening end times and hall overlap intervals.
@@ -39,9 +110,8 @@ CREATE TABLE IF NOT EXISTS movie (
 );
 
 
-
 -- =========================================
--- TABLE 3: MOVIE_IMAGE
+-- TABLE 4: MOVIE_IMAGE
 -- =========================================
 -- Stores binary poster images (BYTEA) in a separate 1-to-1 table keyed by movie_id
 -- so movie catalog queries do not pull large binary blobs unless a poster is requested.
@@ -57,12 +127,8 @@ CREATE TABLE IF NOT EXISTS movie_image (
 );
 
 
-
-
-
-
 -- =========================================
--- TABLE 4: SHOWTIME
+-- TABLE 5: SHOWTIME
 -- =========================================
 -- Stores scheduled screenings in the cinema's single hall.
 -- uq_showtime_date_time blocks duplicate start slots at the DB level; ShowtimeService
@@ -89,11 +155,8 @@ CREATE TABLE IF NOT EXISTS showtime (
 );
 
 
-
-
-
 -- =========================================
--- TABLE 5: RESERVATION
+-- TABLE 6: RESERVATION
 -- =========================================
 -- Stores customer reservations linked to a showtime (populated by the reservation workflow
 -- and queried read-only by ShowtimeRepository to protect booked showtimes from conflicting edits).
@@ -115,7 +178,7 @@ CREATE TABLE IF NOT EXISTS reservation (
 
 
 -- =========================================
--- TABLE 6: RESERVATION_SEAT
+-- TABLE 7: RESERVATION_SEAT
 -- =========================================
 -- Maps individual seat numbers (1..total_seats) reserved under each reservation.
 -- Composite PK prevents duplicate seat entries per reservation, while uq_showtime_seat
@@ -136,7 +199,7 @@ CREATE TABLE IF NOT EXISTS reservation_seat (
 
 
 -- =========================================
--- TABLE 7: RESERVATION_SEAT_HISTORY
+-- TABLE 8: RESERVATION_SEAT_HISTORY
 -- =========================================
 -- Preserves original seat allocations for CANCELLED reservations after active
 -- reservation_seat rows are deleted to release uq_showtime_seat.
@@ -152,7 +215,7 @@ CREATE TABLE IF NOT EXISTS reservation_seat_history (
 
 
 -- =========================================
--- TABLE 8: RESERVATION_ARCHIVE
+-- TABLE 9: RESERVATION_ARCHIVE
 -- =========================================
 -- Immutable snapshot table preserving payment/cancellation history before
 -- permanently deleting eligible completed showtimes or purging expired movies.
@@ -174,8 +237,3 @@ CREATE TABLE IF NOT EXISTS reservation_archive (
     cancelled_at TIMESTAMP,
     archived_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
-
-
-
-
-

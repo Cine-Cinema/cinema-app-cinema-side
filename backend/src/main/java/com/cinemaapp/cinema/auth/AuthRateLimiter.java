@@ -2,6 +2,7 @@ package com.cinemaapp.cinema.auth;
 
 import com.cinemaapp.cinema.ratelimit.FixedWindowRateLimiter;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -9,6 +10,14 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.util.Locale;
 
+/**
+ * Applies fixed-window rate limits across all public authentication endpoints to prevent
+ * brute-force password/OTP guessing, registration abuse, and email flooding.
+ *
+ * <p>Called by {@link com.cinemaapp.cinema.controller.AuthController} before invoking
+ * {@link com.cinemaapp.cinema.service.AuthService}. Uses {@link FixedWindowRateLimiter}
+ * and logs rate-limit rejections safely through {@link AuthAuditLogger}.
+ */
 @Service
 public class AuthRateLimiter {
 
@@ -20,6 +29,8 @@ public class AuthRateLimiter {
     private static final int LOGIN_IP_LIMIT = 30;
 
     private final Clock clock;
+
+    private final AuthAuditLogger auditLogger;
 
     private final FixedWindowRateLimiter<String>
             forgotPasswordEmailLimiter =
@@ -89,13 +100,25 @@ public class AuthRateLimiter {
 
             );
 
-
+    /**
+     * Backward-compatible constructor used in unit tests without Spring wiring.
+     */
     public AuthRateLimiter(Clock clock) {
-
-        this.clock = clock;
+        this(clock, new AuthAuditLogger());
     }
 
+    /**
+     * Primary Spring constructor injecting shared clock and audit logger.
+     */
+    @Autowired
+    public AuthRateLimiter(Clock clock, AuthAuditLogger auditLogger) {
+        this.clock = clock;
+        this.auditLogger = auditLogger;
+    }
 
+    /**
+     * Enforces login rate limits: max 30 requests per IP and 5 per normalized email in 15 minutes.
+     */
     public void checkLogin(
 
             String email,
@@ -104,58 +127,36 @@ public class AuthRateLimiter {
 
     ) {
 
-        // 1. Normalize email.
-
-        String normalizedEmail = email
-                .trim()
-                .toLowerCase(Locale.ROOT);
-
-
-        // 2. Get the current time.
+        String normalizedEmail = normalizeEmail(email);
 
         long now = clock.millis();
 
-
-        // 3. Check the IP limit.
-
+        // Check IP limit first so attackers rotating email addresses cannot exhaust email buckets.
         boolean ipAllowed = loginIpLimiter.tryAcquire(
-
                 ipAddress,
-
                 now
-
         );
 
+        if (!ipAllowed) {
+            auditLogger.rateLimitExceeded("LOGIN", "IP");
+            throw tooManyRequests("Too many login requests. Please try again later.");
+        }
 
-        // 4. Check the email limit.
+        // Check email limit so distributed requests targeting one account are still blocked.
+        boolean emailAllowed = loginEmailLimiter.tryAcquire(
+                normalizedEmail,
+                now
+        );
 
-        boolean emailAllowed = ipAllowed &&
-                loginEmailLimiter.tryAcquire(
-
-                        normalizedEmail,
-
-                        now
-
-                );
-
-
-        // 5. Reject excessive login requests.
-
-        if (!ipAllowed || !emailAllowed) {
-
-            throw new ResponseStatusException(
-
-                    HttpStatus.TOO_MANY_REQUESTS,
-
-                    "Too many login requests. " +
-                            "Please try again later."
-
-            );
+        if (!emailAllowed) {
+            auditLogger.rateLimitExceeded("LOGIN", "EMAIL");
+            throw tooManyRequests("Too many login requests. Please try again later.");
         }
     }
 
-
-
+    /**
+     * Enforces manager registration limit: max 5 requests per IP per hour.
+     */
     public void checkRegistration(String ipAddress) {
 
         if (!registrationIpLimiter.tryAcquire(
@@ -163,42 +164,37 @@ public class AuthRateLimiter {
                 clock.millis()
         )) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many registration requests"
-            );
+            auditLogger.rateLimitExceeded("REGISTRATION", "IP");
+            throw tooManyRequests("Too many registration requests");
         }
     }
 
-
+    /**
+     * Enforces resend-verification limits: max 10 per IP and 3 per email in 15 minutes.
+     */
     public void checkResendVerification(
             String email,
             String ipAddress
     ) {
 
-        String normalizedEmail = email
-                .trim()
-                .toLowerCase(Locale.ROOT);
+        String normalizedEmail = normalizeEmail(email);
 
         long now = clock.millis();
 
-        boolean allowed =
-                resendIpLimiter.tryAcquire(ipAddress, now)
-                        &&
-                        resendEmailLimiter.tryAcquire(
-                                normalizedEmail,
-                                now
-                        );
+        if (!resendIpLimiter.tryAcquire(ipAddress, now)) {
+            auditLogger.rateLimitExceeded("RESEND_VERIFICATION", "IP");
+            throw tooManyRequests("Too many verification email requests");
+        }
 
-        if (!allowed) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many verification email requests"
-            );
+        if (!resendEmailLimiter.tryAcquire(normalizedEmail, now)) {
+            auditLogger.rateLimitExceeded("RESEND_VERIFICATION", "EMAIL");
+            throw tooManyRequests("Too many verification email requests");
         }
     }
 
+    /**
+     * Enforces Step 2 OTP submission limit: max 30 attempts per IP in 15 minutes.
+     */
     public void checkVerifyOtp(String ipAddress) {
 
         boolean allowed =
@@ -208,50 +204,37 @@ public class AuthRateLimiter {
                 );
 
         if (!allowed) {
-
-            throw new ResponseStatusException(
-
-                    HttpStatus.TOO_MANY_REQUESTS,
-
-                    "Too many OTP verification requests. " +
-                            "Please try again later."
-            );
+            auditLogger.rateLimitExceeded("VERIFY_OTP", "IP");
+            throw tooManyRequests("Too many OTP verification requests. Please try again later.");
         }
     }
 
+    /**
+     * Enforces password-recovery limits: max 10 per IP and 3 per email in 15 minutes.
+     */
     public void checkForgotPassword(
             String email,
             String ipAddress
     ) {
 
-        String normalizedEmail = email
-                .trim()
-                .toLowerCase(Locale.ROOT);
+        String normalizedEmail = normalizeEmail(email);
 
         long now = clock.millis();
 
-        boolean allowed =
-                forgotPasswordIpLimiter.tryAcquire(
-                        ipAddress,
-                        now
-                )
-                        &&
-                        forgotPasswordEmailLimiter.tryAcquire(
-                                normalizedEmail,
-                                now
-                        );
+        if (!forgotPasswordIpLimiter.tryAcquire(ipAddress, now)) {
+            auditLogger.rateLimitExceeded("FORGOT_PASSWORD", "IP");
+            throw tooManyRequests("Too many password recovery requests. Please try again later.");
+        }
 
-        if (!allowed) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many password recovery requests. " +
-                            "Please try again later."
-            );
+        if (!forgotPasswordEmailLimiter.tryAcquire(normalizedEmail, now)) {
+            auditLogger.rateLimitExceeded("FORGOT_PASSWORD", "EMAIL");
+            throw tooManyRequests("Too many password recovery requests. Please try again later.");
         }
     }
 
-
+    /**
+     * Enforces password-reset submission limit: max 20 requests per IP in 15 minutes.
+     */
     public void checkResetPassword(String ipAddress) {
 
         boolean allowed =
@@ -261,27 +244,32 @@ public class AuthRateLimiter {
                 );
 
         if (!allowed) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many password reset requests. " +
-                            "Please try again later."
-            );
+            auditLogger.rateLimitExceeded("RESET_PASSWORD", "IP");
+            throw tooManyRequests("Too many password reset requests. Please try again later.");
         }
     }
 
-
+    /**
+     * Enforces email-verification link submission limit: max 30 requests per IP in 15 minutes.
+     */
     public void checkVerifyEmail(String ipAddress) {
 
         if (!verifyEmailIpLimiter.tryAcquire(
                 ipAddress,
                 clock.millis()
         )) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many email verification requests"
-            );
+            auditLogger.rateLimitExceeded("VERIFY_EMAIL", "IP");
+            throw tooManyRequests("Too many email verification requests");
         }
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null
+                ? ""
+                : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private ResponseStatusException tooManyRequests(String message) {
+        return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, message);
     }
 }

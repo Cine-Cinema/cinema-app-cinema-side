@@ -716,3 +716,176 @@
     min-height: 44px;
   }
 }
+
+/* ========================================================================
+   AUTHENTICATION OTP, VERIFICATION, PASSWORD RECOVERY & READ-ONLY EMAIL
+   ======================================================================== */
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-label-link {
+  font-size: 11px;
+}
+
+.auth-utility-links {
+  margin-top: 20px;
+  display: grid;
+  gap: 8px;
+}
+
+.auth-utility-links .auth-switch-copy {
+  margin: 0;
+}
+
+.login-error-copy {
+  display: grid;
+  gap: 6px;
+}
+
+.auth-error-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.auth-warning-box {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fff8eb;
+  border: 1px solid #f0dfb4;
+  color: #7f6027;
+  margin-bottom: 18px;
+  font-size: 12px;
+}
+
+.auth-warning-box strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.auth-warning-box p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.auth-action-stack {
+  display: grid;
+  gap: 11px;
+}
+
+.otp-timer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #f4f2ff;
+  border: 1px solid #e4defe;
+  color: #5b48d4;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 18px;
+}
+
+.otp-timer-bar.expired {
+  background: #fff8eb;
+  border-color: #f0dfb4;
+  color: #8a5b14;
+}
+
+.otp-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 18px;
+}
+
+.otp-legend {
+  font-size: 12px;
+  color: #535970;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.otp-boxes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 8px;
+}
+
+.otp-digit-input {
+  width: 100%;
+  height: 52px;
+  text-align: center;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: #2c2f4f;
+  background: #fafafe;
+  border: 1px solid #dfe1ee;
+  border-radius: 11px;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+
+.otp-digit-input:focus {
+  border-color: #7661ef;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(118, 97, 239, 0.14);
+}
+
+.otp-secondary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.otp-policy-note {
+  margin-top: 10px;
+}
+
+.readonly-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 13px;
+  border: 1px solid #e4e5ef;
+  border-radius: 9px;
+  background: #f6f6fb;
+  color: #7f849d;
+}
+
+.readonly-input {
+  border: 0 !important;
+  background: transparent !important;
+  color: #696e87 !important;
+  padding: 12px 0 !important;
+  cursor: not-allowed;
+}
+
+@media (max-width: 430px) {
+  .otp-boxes {
+    gap: 6px;
+  }
+
+  .otp-digit-input {
+    height: 46px;
+    font-size: 18px;
+  }
+
+  .otp-secondary-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

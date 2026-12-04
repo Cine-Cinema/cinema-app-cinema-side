@@ -18,6 +18,20 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Processes password reset email requests asynchronously on a bounded background thread pool.
+ *
+ * <p>Called by {@link com.cinemaapp.cinema.service.AuthService#forgotPassword}.
+ *
+ * <p>Why a background worker is used here:
+ * <ul>
+ *   <li>Returns HTTP 202 immediately so attackers cannot measure timing differences between
+ *       registered and unregistered email addresses.</li>
+ *   <li>Bounds memory and CPU usage with a fixed queue ({@code capacity = 20}) and returns
+ *       HTTP 503 if flooded beyond capacity.</li>
+ *   <li>Does not expose email addresses, reset tokens, or internal URLs in logs on failure.</li>
+ * </ul>
+ */
 @Service
 public class PasswordResetEmailService {
 
@@ -33,8 +47,8 @@ public class PasswordResetEmailService {
     private final AuthEmailGatewayService emailGateway;
 
 
-    // Bounded background worker.
-
+    // Bounded background worker prevents unbounded thread/memory growth during request spikes.
+    // Core=1, Max=2, Queue=20: up to 22 active/queued jobs before AbortPolicy throws RejectedExecutionException.
     private final ThreadPoolExecutor executor =
             new ThreadPoolExecutor(
 
@@ -47,6 +61,8 @@ public class PasswordResetEmailService {
                     TimeUnit.SECONDS,
 
                     new ArrayBlockingQueue<>(20),
+
+                    Thread.ofPlatform().name("auth-reset-worker-", 0).factory(),
 
                     new ThreadPoolExecutor.AbortPolicy()
             );
@@ -70,6 +86,13 @@ public class PasswordResetEmailService {
     // ACCEPT PASSWORD RECOVERY REQUEST
     // ========================================
 
+    /**
+     * Submits a password reset lookup and email delivery task to the bounded worker queue.
+     *
+     * @param normalizedEmail trimmed lowercase email address
+     * @param frontendBaseUrl trusted frontend origin used to build the {@code /reset-password} URL
+     * @throws ResponseStatusException with HTTP 503 if the bounded queue is full
+     */
     public void request(
             String normalizedEmail,
             String frontendBaseUrl
@@ -109,7 +132,7 @@ public class PasswordResetEmailService {
 
         try {
 
-            // 1. Find the manager account.
+            // 1. Find the manager account in PostgreSQL.
 
             Cinema cinema = cinemaRepository
 
@@ -118,7 +141,7 @@ public class PasswordResetEmailService {
                     .orElse(null);
 
 
-            // 2. Only verified accounts can reset passwords.
+            // 2. Only verified accounts are allowed to reset passwords; silently skip others.
 
             if (cinema == null ||
                     !cinema.isEmailVerified()) {
@@ -127,7 +150,7 @@ public class PasswordResetEmailService {
             }
 
 
-            // 3. Create secure reset challenge.
+            // 3. Create a single-use HMAC-SHA256 protected reset challenge.
 
             AuthChallengeService.IssuedChallenge challenge =
 
@@ -143,7 +166,7 @@ public class PasswordResetEmailService {
                     );
 
 
-            // 4. Build password reset link.
+            // 4. Put challengeId and secret inside the URL hash fragment (#) so servers and Referer headers do not see them.
 
             String resetLink =
 
@@ -160,7 +183,7 @@ public class PasswordResetEmailService {
                             + challenge.secret();
 
 
-            // 5. Read the expiration policy.
+            // 5. Read the configured reset link lifetime (15 minutes).
 
             int expiryMinutes = Math.toIntExact(
 
@@ -172,7 +195,7 @@ public class PasswordResetEmailService {
             );
 
 
-            // 6. Send email through n8n.
+            // 6. Deliver the reset email through the n8n Gmail webhook.
 
             emailGateway.send(
 
@@ -188,8 +211,7 @@ public class PasswordResetEmailService {
 
         } catch (RuntimeException exception) {
 
-            // Do not log email addresses, tokens,
-            // webhook secrets or exception payloads.
+            // Never log email addresses, reset tokens, webhook secrets, or exception payloads.
 
             logger.warn(
 
@@ -205,9 +227,21 @@ public class PasswordResetEmailService {
     // CLEAN UP WHEN APPLICATION STOPS
     // ========================================
 
+    /**
+     * Shuts down the background worker cleanly when Spring Boot stops, giving in-flight tasks
+     * a brief 2-second grace window before interrupting pending HTTP calls.
+     */
     @PreDestroy
     public void shutdown() {
 
-        executor.shutdownNow();
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException exception) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 }

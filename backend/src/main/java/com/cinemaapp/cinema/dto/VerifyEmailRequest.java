@@ -6,6 +6,10 @@ import jakarta.validation.constraints.Pattern;
 
 import java.util.UUID;
 
+/**
+ * Request DTO for {@code POST /api/auth/verify-email}.
+ * Redacts {@link #toString()} so single-use verification tokens are never logged.
+ */
 public record VerifyEmailRequest(
 
         @NotNull(message = "Challenge ID is required")

@@ -6,6 +6,11 @@ import jakarta.validation.constraints.Pattern;
 
 import java.util.UUID;
 
+/**
+ * Request DTO for Step 2 {@code POST /api/auth/verify-otp}.
+ * Validates that the OTP is exactly six digits (preserving leading zeros) and redacts
+ * {@link #toString()} so OTP values never appear in logs.
+ */
 public record VerifyOtpRequest(
 
         @NotNull(message = "Challenge ID is required")

@@ -2,10 +2,13 @@
  * Cinema Manager application coordinator.
  *
  * Responsibilities:
- *   - Manages manager JWT authentication state in sessionStorage.
- *   - Enforces route protection: unauthenticated users go to /login; authenticated
- *     managers visiting /login or /register are redirected to the workspace ('/').
- *   - Coordinates all REST operations through src/lib/api.js and handles HTTP 401 expiry.
+ *   - Manages manager JWT authentication state in sessionStorage (stored ONLY after Step 2 OTP).
+ *   - Rejects malformed, expired, or legacy JWTs without otp_verified on load/refresh.
+ *   - Routes unauthenticated users across /login, /register, /verify-email,
+ *     /resend-verification, /forgot-password, and /reset-password without blocking
+ *     verification or password-recovery links even if a session exists.
+ *   - Coordinates all REST operations through src/lib/api.js and handles HTTP 401 expiry/revocation.
+ *   - Calls POST /api/auth/logout on sign-out to revoke all active sessions via auth_version.
  *   - Never falls back to fabricated/demo data when backend calls fail.
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -21,16 +24,26 @@ import History from './pages/History';
 import Profile from './pages/Profile';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import VerifyEmail from './pages/VerifyEmail';
+import ResendVerification from './pages/ResendVerification';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import {
-  API_PATHS, ApiError, getList, request, normalizeShowtime,
-  normalizeReservation, normalizeArchivedReservation, moviePayload,
-  showtimePayload, pricePayload, profilePayload,
+  API_PATHS, ApiError, getList, isValidStoredJwtPayload, logoutSession,
+  request, normalizeShowtime, normalizeReservation, normalizeArchivedReservation,
+  moviePayload, showtimePayload, pricePayload, profilePayload,
   validatePosterFile, mergeSeatAvailability,
 } from './lib/api';
 
 function readStoredToken() {
   if (typeof globalThis.sessionStorage === 'undefined') return '';
-  return globalThis.sessionStorage.getItem('cine_token') || '';
+  const stored = globalThis.sessionStorage.getItem('cine_token') || '';
+  if (!stored) return '';
+  if (!isValidStoredJwtPayload(stored)) {
+    globalThis.sessionStorage.removeItem('cine_token');
+    return '';
+  }
+  return stored;
 }
 
 function writeStoredToken(value) {
@@ -42,14 +55,29 @@ function writeStoredToken(value) {
   }
 }
 
+const PUBLIC_ENTRY_PAGES = new Set(['/login', '/register']);
+const RECOVERY_AND_VERIFICATION_PAGES = new Set([
+  '/verify-email',
+  '/resend-verification',
+  '/forgot-password',
+  '/reset-password',
+]);
+
 /**
- * Determines whether the current route requires a redirect for auth/public routes.
+ * Determines whether the current route requires a redirect for auth, verification,
+ * password recovery, or protected workspace routes.
+ *
+ * Verification and recovery pages remain directly accessible even if a token exists
+ * in sessionStorage so managers opening email links are never redirected mid-flow.
  */
 export function resolveRouteRedirect(isAuthenticated, pathname) {
-  const isAuthPage = pathname === '/login' || pathname === '/register';
-  if (isAuthenticated && isAuthPage) return '/';
-  if (!isAuthenticated && !isAuthPage) return '/login';
-  return null;
+  if (RECOVERY_AND_VERIFICATION_PAGES.has(pathname)) {
+    return null;
+  }
+  if (PUBLIC_ENTRY_PAGES.has(pathname)) {
+    return isAuthenticated ? '/' : null;
+  }
+  return isAuthenticated ? null : '/login';
 }
 
 export function Workspace() {
@@ -111,6 +139,26 @@ export function Workspace() {
   }, [notice]);
 
   /**
+   * Signs out via POST /api/auth/logout so the server increments auth_version and revokes
+   * all active JWT sessions for this manager account, then clears local browser state.
+   */
+  const signOut = useCallback(async (
+    message = 'Signed out. All active sessions for your manager account have been invalidated.',
+    type = 'info',
+  ) => {
+    const activeToken = token;
+    try {
+      if (activeToken) {
+        await logoutSession(activeToken);
+      }
+    } catch {
+      // Clear local session even if the JWT already expired/revoked or backend is unreachable.
+    } finally {
+      disconnect(message, type);
+    }
+  }, [token, disconnect]);
+
+  /**
    * Wraps any authenticated API write/read so an expired/rejected JWT (401)
    * clears session state and redirects the manager to /login.
    */
@@ -119,7 +167,7 @@ export function Workspace() {
       return await operation();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        disconnect('Your session expired. Please sign in again.', 'error');
+        disconnect('Your session expired or was revoked. Please sign in again.', 'error');
         navigate('/login', { replace: true });
       }
       throw error;
@@ -282,7 +330,7 @@ const sendChatMessage = useCallback(
       setApiErrors(errors);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        disconnect('Session expired. Please sign in again.', 'error');
+        disconnect('Session expired or was revoked. Please sign in again.', 'error');
         navigate('/login', { replace: true });
       } else {
         setApiErrors([error.message]);
@@ -556,6 +604,18 @@ const sendChatMessage = useCallback(
               : <Register notice={notice} />
           }
         />
+        <Route path="/verify-email" element={<VerifyEmail notice={notice} />} />
+        <Route path="/resend-verification" element={<ResendVerification notice={notice} />} />
+        <Route path="/forgot-password" element={<ForgotPassword notice={notice} />} />
+        <Route
+          path="/reset-password"
+          element={
+            <ResetPassword
+              notice={notice}
+              onPasswordResetSuccess={() => disconnect()}
+            />
+          }
+        />
         <Route
           path="/*"
           element={
@@ -564,7 +624,7 @@ const sendChatMessage = useCallback(
             ) : (
               <Layout
                 onSendChat={sendChatMessage}
-                logout={disconnect}
+                logout={signOut}
                 query={query}
                 setQuery={setQuery}
                 notice={notice}

@@ -2,9 +2,7 @@ package com.cinemaapp.cinema.auth;
 
 import com.cinemaapp.cinema.entity.AuthChallenge;
 import com.cinemaapp.cinema.entity.Cinema;
-
 import com.cinemaapp.cinema.enums.AuthChallengePurpose;
-
 import com.cinemaapp.cinema.repository.AuthChallengeRepository;
 import com.cinemaapp.cinema.repository.CinemaRepository;
 
@@ -19,10 +17,27 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+/**
+ * Manages single-use authentication challenges ({@code VERIFY_EMAIL}, {@code RESET_PASSWORD},
+ * {@code LOGIN_OTP}) stored in PostgreSQL {@code auth_challenge}.
+ *
+ * <p>Called by {@link com.cinemaapp.cinema.service.AuthService} and
+ * {@link PasswordResetEmailService}. Uses {@link AuthTokenService} to generate random OTPs/tokens
+ * and store only HMAC-SHA256 digests in the database.
+ *
+ * <p>Concurrency &amp; security guarantees:
+ * <ul>
+ *   <li>Always locks the {@link Cinema} row BEFORE the {@link AuthChallenge} row to prevent deadlocks.</li>
+ *   <li>Enforces single-use consumption so concurrent requests cannot redeem the same challenge twice.</li>
+ *   <li>Persists failed verification attempts and blocks the challenge after 5 wrong tries.</li>
+ *   <li>Invalidates older challenges of the same purpose when a replacement is issued.</li>
+ * </ul>
+ */
 @Service
 public class AuthChallengeService {
 
-    private static final int MAX_FAILED_ATTEMPTS = 5;
+    /** Maximum incorrect attempts permitted before a challenge is permanently locked. */
+    public static final int MAX_FAILED_ATTEMPTS = 5;
 
     private final AuthChallengeRepository challengeRepository;
 
@@ -53,6 +68,10 @@ public class AuthChallengeService {
     // RESULT TYPES
     // ========================================
 
+    /**
+     * Temporary in-memory representation of a newly issued challenge returned to the email sender.
+     * Overrides {@link #toString()} so raw secrets/OTPs are never accidentally logged.
+     */
     public record IssuedChallenge(
 
             UUID challengeId,
@@ -65,8 +84,6 @@ public class AuthChallengeService {
 
     ) {
 
-        // Prevent accidentally printing sensitive values.
-
         @Override
         public String toString() {
 
@@ -78,6 +95,9 @@ public class AuthChallengeService {
         }
     }
 
+    /**
+     * Outcome returned after verifying and consuming a challenge.
+     */
     public record VerificationResult(
 
             boolean verified,
@@ -94,6 +114,16 @@ public class AuthChallengeService {
     // CREATE AUTHENTICATION CHALLENGE
     // ========================================
 
+    /**
+     * Issues a new single-use challenge for the given account and purpose, invalidating any
+     * earlier unconsumed challenges of the same purpose inside the same transaction.
+     *
+     * @param cinemaId            owning cinema manager ID
+     * @param expectedEmail       normalized email expected on the account
+     * @param expectedAuthVersion {@code auth_version} expected before issuing the challenge
+     * @param purpose             challenge purpose ({@code VERIFY_EMAIL}, {@code RESET_PASSWORD}, or {@code LOGIN_OTP})
+     * @return temporary {@link IssuedChallenge} carrying the raw OTP/token for email delivery
+     */
     @Transactional
     public IssuedChallenge issue(
 
@@ -107,7 +137,7 @@ public class AuthChallengeService {
 
     ) {
 
-        // 1. Lock the cinema account.
+        // 1. Lock the cinema account first so concurrent auth state changes serialize safely.
 
         Cinema cinema = cinemaRepository
                 .findByIdForUpdate(cinemaId)
@@ -119,7 +149,7 @@ public class AuthChallengeService {
                 );
 
 
-        // 2. Ensure the account state has not changed.
+        // 2. Ensure the account email and authVersion did not change before the lock was acquired.
 
         if (!Objects.equals(
                 expectedEmail,
@@ -133,7 +163,7 @@ public class AuthChallengeService {
         }
 
 
-        // 3. Check whether this purpose is allowed.
+        // 3. Check whether this purpose is valid for the account's current verification status.
 
         if (!isPurposeAllowed(cinema, purpose)) {
 
@@ -144,7 +174,7 @@ public class AuthChallengeService {
         }
 
 
-        // 4. Calculate expiration.
+        // 4. Calculate challenge expiration using the configured Cinema Clock.
 
         Instant now = clock.instant();
 
@@ -153,7 +183,7 @@ public class AuthChallengeService {
         );
 
 
-        // 5. Invalidate older challenges.
+        // 5. Invalidate older unconsumed challenges of the same purpose so only the newest works.
 
         challengeRepository.invalidatePreviousChallenges(
                 cinemaId,
@@ -162,7 +192,7 @@ public class AuthChallengeService {
         );
 
 
-        // 6. Generate challenge identifier and secret.
+        // 6. Generate challenge identifier and cryptographically random secret/OTP.
 
         UUID challengeId = UUID.randomUUID();
 
@@ -171,7 +201,7 @@ public class AuthChallengeService {
         );
 
 
-        // 7. Generate the protected digest.
+        // 7. Hash the secret with HMAC-SHA256 bound to challengeId and purpose.
 
         String secretDigest = tokenService.digest(
                 challengeId,
@@ -180,7 +210,7 @@ public class AuthChallengeService {
         );
 
 
-        // 8. Create the database entity.
+        // 8. Build and persist the database entity (raw secret is never saved).
 
         AuthChallenge challenge = new AuthChallenge(
 
@@ -201,13 +231,10 @@ public class AuthChallengeService {
                 expiresAt
         );
 
-
-        // 9. Save the challenge.
-
         challengeRepository.save(challenge);
 
 
-        // 10. Return temporary email delivery information.
+        // 9. Return temporary delivery information (committed before external email call runs).
 
         return new IssuedChallenge(
 
@@ -226,6 +253,19 @@ public class AuthChallengeService {
     // VERIFY AND CONSUME AUTH CHALLENGE
     // ========================================
 
+    /**
+     * Validates a submitted OTP or URL token and consumes the challenge atomically.
+     *
+     * <p>Important transaction behavior: when the submitted secret is wrong, this method
+     * increments {@code failedAttempts} and returns {@code verified=false} normally without
+     * throwing, so Spring commits the failed-attempt increment to PostgreSQL!
+     *
+     * @param challengeId     UUID identifying the challenge
+     * @param expectedPurpose expected challenge purpose
+     * @param submittedSecret raw 6-digit OTP or 43-character token submitted by the client
+     * @param onSuccess       callback executed inside the locked transaction only after verification succeeds
+     * @return {@link VerificationResult} indicating success or rejection
+     */
     @Transactional
     public VerificationResult consume(
 
@@ -249,7 +289,7 @@ public class AuthChallengeService {
         }
 
 
-        // 1. Identify the cinema account.
+        // 1. Look up the owning cinemaId without locking so we can enforce consistent lock ordering.
 
         Long cinemaId = challengeRepository
                 .findCinemaIdByChallengeId(challengeId)
@@ -261,7 +301,7 @@ public class AuthChallengeService {
         }
 
 
-        // 2. Lock the cinema account FIRST.
+        // 2. Lock the cinema account FIRST (matches issue() lock order to prevent deadlocks).
 
         Cinema cinema = cinemaRepository
                 .findByIdForUpdate(cinemaId)
@@ -273,7 +313,7 @@ public class AuthChallengeService {
         }
 
 
-        // 3. Lock the challenge SECOND.
+        // 3. Lock the challenge row SECOND so concurrent attempts cannot consume it twice.
 
         AuthChallenge challenge = challengeRepository
                 .findByIdForUpdate(challengeId)
@@ -288,7 +328,7 @@ public class AuthChallengeService {
         Instant now = clock.instant();
 
 
-        // 4. Check challenge purpose and ownership.
+        // 4. Verify purpose, account ownership, target email, authVersion, and account eligibility.
 
         if (challenge.getPurpose() != expectedPurpose ||
 
@@ -314,7 +354,7 @@ public class AuthChallengeService {
         }
 
 
-        // 5. Reject expired, consumed or blocked challenges.
+        // 5. Reject expired, already-consumed, or brute-force-locked challenges (5+ failures).
 
         if (challenge.isExpired(now) ||
 
@@ -327,7 +367,7 @@ public class AuthChallengeService {
         }
 
 
-        // 6. Verify the secret.
+        // 6. Verify the secret using constant-time HMAC-SHA256 digest comparison.
 
         boolean secretMatches = tokenService.matches(
 
@@ -341,7 +381,7 @@ public class AuthChallengeService {
         );
 
 
-        // 7. Record unsuccessful attempts.
+        // 7. Record unsuccessful attempts and return without throwing so the counter persists.
 
         if (!secretMatches) {
 
@@ -351,16 +391,16 @@ public class AuthChallengeService {
         }
 
 
-        // 8. Consume the successful challenge.
+        // 8. Mark the challenge consumed so it can never be replayed.
 
         challenge.consume(now);
 
 
-        // 9. Perform the authorized database action.
+        // 9. Execute the caller's authorized account update (e.g., verify email or reset password).
 
         onSuccess.accept(cinema);
 
-        // Invalidate outstanding challenges after password reset.
+        // Invalidate all remaining challenges after password reset so no older links/OTPs remain active.
 
         if (expectedPurpose == AuthChallengePurpose.RESET_PASSWORD) {
 
@@ -373,7 +413,7 @@ public class AuthChallengeService {
         }
 
 
-        // 10. Return the successful verification result.
+        // 10. Return the verified account ID and updated authVersion.
 
         return new VerificationResult(
 
@@ -383,6 +423,21 @@ public class AuthChallengeService {
 
                 cinema.getAuthVersion()
         );
+    }
+
+    /**
+     * Marks all outstanding unconsumed challenges for a manager account as consumed
+     * (used during server-side logout alongside incrementing {@code auth_version}).
+     *
+     * @param cinemaId owning manager ID
+     * @return number of invalidated challenges
+     */
+    @Transactional
+    public int invalidateAllForAccount(Long cinemaId) {
+        if (cinemaId == null) {
+            return 0;
+        }
+        return challengeRepository.invalidateAllChallenges(cinemaId, clock.instant());
     }
 
 

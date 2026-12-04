@@ -285,9 +285,9 @@ const [assistantMessages, setAssistantMessages] = useState(
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => {
+                    onClick={async () => {
                       setUserOpen(false);
-                      logout('You have been signed out.');
+                      await logout('Signed out. All active sessions for your manager account have been invalidated.');
                       navigate('/login', { replace: true });
                     }}
                   >

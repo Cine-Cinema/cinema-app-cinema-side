@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.TreeSet;
 
 /**
- * Service that builds the 14-field catalog snapshot using real committed data
+ * Service that builds the 15-field catalog snapshot using real committed data
  * from Cinema PostgreSQL (shared by Kafka {@code cinema.catalog} and gRPC {@code ListShowtimes}).
  *
  * <p>Uses a {@code REQUIRES_NEW} read-only transaction so that inside the

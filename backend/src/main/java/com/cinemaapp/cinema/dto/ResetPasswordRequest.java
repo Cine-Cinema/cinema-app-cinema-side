@@ -7,6 +7,11 @@ import jakarta.validation.constraints.Size;
 
 import java.util.UUID;
 
+/**
+ * Request DTO for {@code POST /api/auth/reset-password}.
+ * Enforces 8..72 character length (further checked for 72 UTF-8 bytes in {@code AuthService})
+ * and redacts {@link #toString()} so tokens and passwords are never logged.
+ */
 public record ResetPasswordRequest(
 
         @NotNull(message = "Challenge ID is required")

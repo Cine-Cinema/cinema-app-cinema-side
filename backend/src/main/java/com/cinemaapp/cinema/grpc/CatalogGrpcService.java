@@ -84,7 +84,7 @@ public class CatalogGrpcService
             for (Long showtimeId : showtimeIds) {
 
                 // STEP 3:
-                // Build the existing 14-field catalog snapshot.
+                // Build the existing 15-field catalog snapshot.
                 Map<String, Object> snapshot =
                         catalogSnapshotService.buildSnapshot(
                                 showtimeId

@@ -18,6 +18,12 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.UUID;
 
+/**
+ * Generates cryptographically random authentication secrets (6-digit OTPs and 256-bit URL tokens)
+ * and computes/verifies HMAC-SHA256 digests so raw secrets are never saved in PostgreSQL.
+ *
+ * <p>Called by {@link AuthChallengeService} when issuing or verifying challenges.
+ */
 @Service
 public class AuthTokenService {
 
@@ -26,6 +32,10 @@ public class AuthTokenService {
 
     private final SecretKeySpec hmacKey;
 
+    /**
+     * Validates and loads the 256-bit (64 hexadecimal character) {@code AUTH_CHALLENGE_SECRET}
+     * used to compute HMAC-SHA256 digests for all challenges.
+     */
     public AuthTokenService(
             @Value("${app.auth.challenge.secret}")
             String secret
@@ -49,8 +59,11 @@ public class AuthTokenService {
         );
     }
 
-    // Generate the appropriate secret for each purpose.
-
+    /**
+     * Generates a purpose-appropriate secret:
+     * 6-digit zero-padded numeric OTP for {@code LOGIN_OTP}, or 43-character URL-safe token
+     * for {@code VERIFY_EMAIL} and {@code RESET_PASSWORD}.
+     */
     public String generateSecret(
             AuthChallengePurpose purpose
     ) {
@@ -65,7 +78,7 @@ public class AuthTokenService {
         };
     }
 
-    // Generate a secure 256-bit random token.
+    // Generate a 256-bit cryptographically random URL-safe token (43 Base64URL chars without padding).
 
     private String generateToken() {
 
@@ -78,7 +91,7 @@ public class AuthTokenService {
                 .encodeToString(bytes);
     }
 
-    // Generate a six-digit OTP.
+    // Generate a 6-digit OTP using SecureRandom, preserving leading zeros (000000..999999).
 
     private String generateOtp() {
 
@@ -91,8 +104,10 @@ public class AuthTokenService {
         );
     }
 
-    // Generate the protected digest.
-
+    /**
+     * Computes an HMAC-SHA256 hex digest binding the secret to its {@code challengeId} and
+     * {@code purpose} so a token from one challenge or purpose cannot be substituted into another.
+     */
     public String digest(
             UUID challengeId,
             AuthChallengePurpose purpose,
@@ -126,8 +141,10 @@ public class AuthTokenService {
         }
     }
 
-    // Compare the submitted secret with its stored digest.
-
+    /**
+     * Validates format and compares the submitted secret against {@code storedDigest}
+     * in constant time using {@link MessageDigest#isEqual}.
+     */
     public boolean matches(
             UUID challengeId,
             AuthChallengePurpose purpose,

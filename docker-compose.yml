@@ -1,3 +1,15 @@
+# =====================================================================
+# CINE CINEMA — LOCAL POSTGRESQL DATABASE (PORT 5432)
+# =====================================================================
+# Starts the single local PostgreSQL 18 container used by the Cinema
+# Spring Boot backend (port 8082). Reads database name, user, and
+# password from the root .env file.
+#
+# Start with: docker compose up -d
+# Stop without deleting data: docker compose down
+# (Never use `down -v` unless you intentionally want to wipe postgres_data!)
+# =====================================================================
+
 services:
   postgres:
     image: postgres:18
@@ -9,12 +21,16 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
+    # Exposes PostgreSQL locally on port 5432
     ports:
       - "5432:5432"
 
+    # Named Docker volume preserves cinema accounts, auth challenges,
+    # movies, posters, showtimes, and reservations across restarts
     volumes:
       - postgres_data:/var/lib/postgresql
 
+    # Verifies PostgreSQL is ready to accept connections
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
