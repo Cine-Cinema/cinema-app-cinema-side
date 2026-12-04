@@ -32,6 +32,12 @@ public class Cinema {
     @Column(nullable = false, length = 100)
     private String password;
 
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified = false;
+
+    @Column(name = "auth_version", nullable = false)
+    private long authVersion = 0L;
+
     /** Required no-argument constructor used by JPA/Hibernate when instantiating entities from database rows. */
     public Cinema() {
     }
@@ -70,5 +76,21 @@ public class Cinema {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public void setEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
+    }
+
+    public long getAuthVersion() {
+        return authVersion;
+    }
+
+    public void setAuthVersion(long authVersion) {
+        this.authVersion = authVersion;
     }
 }

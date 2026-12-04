@@ -6,6 +6,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
 /**
  * Spring Data JPA repository for {@link Cinema} accounts (PostgreSQL {@code cinema} table).
  *
@@ -29,4 +34,8 @@ public interface CinemaRepository extends JpaRepository<Cinema, Long> {
      * @return {@code true} if a cinema record already uses this email
      */
     boolean existsByEmail(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Cinema c WHERE c.id = :id")
+    Optional<Cinema> findByIdForUpdate(@Param("id") Long id);
 }
