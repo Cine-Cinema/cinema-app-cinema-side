@@ -11,6 +11,10 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+
+import java.util.Date;
 
 class JwtServiceTest {
 
@@ -55,6 +59,66 @@ class JwtServiceTest {
         when(cinemaRepository.findById(1L))
 
                 .thenReturn(Optional.of(cinema));
+    }
+
+    @Test
+    void rejectsLegacyJwtWithoutOtpVerification() {
+
+        Date now = new Date();
+
+        String legacyToken = Jwts.builder()
+
+                .subject("1")
+
+                .claim("ver", 0L)
+
+                .issuedAt(now)
+
+                .expiration(
+                        new Date(
+                                now.getTime() + 3_600_000L
+                        )
+                )
+
+                .signWith(
+                        Keys.hmacShaKeyFor(new byte[32])
+                )
+
+                .compact();
+
+
+        assertThrows(
+
+                IllegalArgumentException.class,
+
+                () -> jwtService.extractCinemaId(
+                        legacyToken
+                )
+        );
+    }
+
+    @Test
+    void generatedJwtContainsOtpVerifiedClaim() {
+
+        String token =
+                jwtService.generateToken(1L, 0L);
+
+        Object otpVerified = Jwts.parser()
+
+                .verifyWith(
+                        Keys.hmacShaKeyFor(new byte[32])
+                )
+
+                .build()
+
+                .parseSignedClaims(token)
+
+                .getPayload()
+
+                .get("otp_verified");
+
+
+        assertEquals(true, otpVerified);
     }
 
 

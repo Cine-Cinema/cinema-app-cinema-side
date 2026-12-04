@@ -58,6 +58,13 @@ public class AuthRateLimiter {
             verifyEmailIpLimiter =
             new FixedWindowRateLimiter<>(30, FIFTEEN_MINUTES);
 
+    private final FixedWindowRateLimiter<String>
+            verifyOtpIpLimiter =
+            new FixedWindowRateLimiter<>(
+                    30,
+                    FIFTEEN_MINUTES
+            );
+
 
     private final FixedWindowRateLimiter<String>
             loginEmailLimiter =
@@ -188,6 +195,26 @@ public class AuthRateLimiter {
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,
                     "Too many verification email requests"
+            );
+        }
+    }
+
+    public void checkVerifyOtp(String ipAddress) {
+
+        boolean allowed =
+                verifyOtpIpLimiter.tryAcquire(
+                        ipAddress,
+                        clock.millis()
+                );
+
+        if (!allowed) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.TOO_MANY_REQUESTS,
+
+                    "Too many OTP verification requests. " +
+                            "Please try again later."
             );
         }
     }

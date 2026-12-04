@@ -171,12 +171,14 @@ public class AuthController {
     }
 
 
+
+
     // ========================================
-    // LOGIN
+    // LOGIN - STEP 1
     // ========================================
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(
+    public ResponseEntity<LoginChallengeResponse> login(
 
             @Valid @RequestBody LoginRequest request,
 
@@ -185,12 +187,43 @@ public class AuthController {
     ) {
 
         authRateLimiter.checkLogin(
+
                 request.getEmail(),
+
                 httpRequest.getRemoteAddr()
         );
 
+
         return ResponseEntity.ok(
+
                 authService.login(request)
         );
     }
+
+
+    // ========================================
+// LOGIN - STEP 2
+// ========================================
+
+    @PostMapping("/verify-otp")
+    public ResponseEntity<LoginResponse> verifyOtp(
+
+            @Valid @RequestBody VerifyOtpRequest request,
+
+            HttpServletRequest httpRequest
+
+    ) {
+
+        authRateLimiter.checkVerifyOtp(
+
+                httpRequest.getRemoteAddr()
+        );
+
+
+        return ResponseEntity.ok(
+
+                authService.verifyOtp(request)
+        );
+    }
+
 }
