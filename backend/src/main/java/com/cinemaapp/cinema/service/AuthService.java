@@ -20,6 +20,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 
+import java.time.Clock;
+import java.time.Duration;
+
 @Service
 public class AuthService {
 
@@ -28,6 +31,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
 
     private final JwtService jwtService;
+
+    private final Clock clock;
 
     private final AuthChallengeService challengeService;
 
@@ -53,6 +58,7 @@ public class AuthService {
             AuthChallengeService challengeService,
             AuthEmailGatewayService emailGateway,
             PasswordResetEmailService passwordResetEmailService,
+            Clock clock,
 
             @Value("${app.auth.frontend-base-url}")
             String frontendBaseUrl,
@@ -66,6 +72,7 @@ public class AuthService {
         this.jwtService = jwtService;
         this.challengeService = challengeService;
         this.emailGateway = emailGateway;
+        this.clock = clock;
         this.passwordResetEmailService =
                 passwordResetEmailService;
 
@@ -383,12 +390,18 @@ public class AuthService {
     // LOGIN
     // ========================================
 
-    public LoginResponse login(LoginRequest request) {
+    // ========================================
+// LOGIN - STEP 1
+// ========================================
+
+    public LoginChallengeResponse login(LoginRequest request) {
 
         // 1. Validate email and password.
 
         Cinema cinema = authenticate(
+
                 request.getEmail(),
+
                 request.getPassword()
         );
 
@@ -398,22 +411,152 @@ public class AuthService {
         if (!cinema.isEmailVerified()) {
 
             throw new ResponseStatusException(
+
                     HttpStatus.FORBIDDEN,
+
                     "Please verify your email address"
             );
         }
 
 
-        // 3. Generate JWT.
-        // We will replace this with OTP in Lesson 7.
+        // 3. Generate a new OTP challenge.
 
-        String token = jwtService.generateToken(
-                cinema.getId(),
-                cinema.getAuthVersion()
+        AuthChallengeService.IssuedChallenge challenge =
+
+                challengeService.issue(
+
+                        cinema.getId(),
+
+                        cinema.getEmail(),
+
+                        cinema.getAuthVersion(),
+
+                        AuthChallengePurpose.LOGIN_OTP
+                );
+
+
+        // 4. Obtain the configured OTP validity.
+
+        int expiryMinutes = Math.toIntExact(
+
+                AuthChallengePurpose.LOGIN_OTP
+
+                        .getValidity()
+
+                        .toMinutes()
         );
 
+
+        // 5. Send the OTP through n8n.
+
+        emailGateway.send(
+
+                AuthEmailGatewayService
+                        .EmailType.LOGIN_OTP,
+
+                challenge.email(),
+
+                challenge.secret(),
+
+                expiryMinutes
+        );
+
+
+        // 6. Calculate remaining OTP validity.
+
+        long remainingSeconds = Math.max(
+
+                0L,
+
+                Duration.between(
+
+                        clock.instant(),
+
+                        challenge.expiresAt()
+
+                ).toSeconds()
+        );
+
+
+        if (remainingSeconds == 0) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.SERVICE_UNAVAILABLE,
+
+                    "Verification code expired during delivery. " +
+                            "Please sign in again."
+            );
+        }
+
+
+        // 7. Return challenge information, not a JWT.
+
+        return new LoginChallengeResponse(
+
+                "OTP_REQUIRED",
+
+                challenge.challengeId(),
+
+                challenge.expiresAt(),
+
+                remainingSeconds
+        );
+    }
+
+    // ========================================
+// LOGIN - STEP 2
+// ========================================
+
+    public LoginResponse verifyOtp(VerifyOtpRequest request) {
+
+        // 1. Validate and consume the OTP challenge.
+
+        AuthChallengeService.VerificationResult result =
+
+                challengeService.consume(
+
+                        request.challengeId(),
+
+                        AuthChallengePurpose.LOGIN_OTP,
+
+                        request.otp(),
+
+                        cinema -> {
+                            // No cinema account changes required.
+                        }
+                );
+
+
+        // 2. Reject invalid OTP challenges.
+
+        if (!result.verified()) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.UNAUTHORIZED,
+
+                    "Invalid or expired verification code"
+            );
+        }
+
+
+        // 3. Generate JWT after successful verification.
+
+        String token = jwtService.generateToken(
+
+                result.cinemaId(),
+
+                result.authVersion()
+        );
+
+
+        // 4. Return the existing login response.
+
         return new LoginResponse(
+
                 token,
+
                 "Bearer"
         );
     }
