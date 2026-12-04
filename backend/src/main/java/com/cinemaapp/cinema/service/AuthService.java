@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import com.cinemaapp.cinema.auth.PasswordResetEmailService;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +30,8 @@ public class AuthService {
     private final JwtService jwtService;
 
     private final AuthChallengeService challengeService;
+
+    private final PasswordResetEmailService passwordResetEmailService;
 
     private final AuthEmailGatewayService emailGateway;
 
@@ -49,6 +52,7 @@ public class AuthService {
             JwtService jwtService,
             AuthChallengeService challengeService,
             AuthEmailGatewayService emailGateway,
+            PasswordResetEmailService passwordResetEmailService,
 
             @Value("${app.auth.frontend-base-url}")
             String frontendBaseUrl,
@@ -62,6 +66,8 @@ public class AuthService {
         this.jwtService = jwtService;
         this.challengeService = challengeService;
         this.emailGateway = emailGateway;
+        this.passwordResetEmailService =
+                passwordResetEmailService;
 
         this.frontendBaseUrl =
                 validateFrontendUrl(frontendBaseUrl);
@@ -186,6 +192,120 @@ public class AuthService {
                 savedCinema.getName(),
                 savedCinema.getAddress(),
                 savedCinema.getEmail()
+        );
+    }
+
+    // ========================================
+// FORGOT PASSWORD
+// ========================================
+
+    public AuthMessageResponse forgotPassword(
+            ForgotPasswordRequest request
+    ) {
+
+        String email = normalizeEmail(
+                request.email()
+        );
+
+
+        passwordResetEmailService.request(
+
+                email,
+
+                frontendBaseUrl
+        );
+
+
+        return new AuthMessageResponse(
+
+                "If an eligible account exists, " +
+                        "password reset instructions will be sent."
+        );
+    }
+
+    // ========================================
+// RESET PASSWORD
+// ========================================
+
+    public AuthMessageResponse resetPassword(
+            ResetPasswordRequest request
+    ) {
+
+        // 1. Validate BCrypt password byte length.
+
+        if (request.newPassword()
+
+                .getBytes(StandardCharsets.UTF_8)
+
+                .length > 72) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.BAD_REQUEST,
+
+                    "Password must not exceed 72 UTF-8 bytes"
+            );
+        }
+
+
+        // 2. Verify and consume the password reset challenge.
+
+        AuthChallengeService.VerificationResult result =
+
+                challengeService.consume(
+
+                        request.challengeId(),
+
+                        AuthChallengePurpose.RESET_PASSWORD,
+
+                        request.token(),
+
+                        cinema -> {
+
+                            // 3. Hash the new password.
+
+                            String newPasswordHash =
+                                    passwordEncoder.encode(
+                                            request.newPassword()
+                                    );
+
+
+                            // 4. Replace the existing password.
+
+                            cinema.setPassword(
+                                    newPasswordHash
+                            );
+
+
+                            // 5. Revoke previous JWT sessions.
+
+                            cinema.setAuthVersion(
+
+                                    cinema.getAuthVersion() + 1
+                            );
+                        }
+                );
+
+
+        // 6. Reject invalid or expired reset tokens.
+
+        if (!result.verified()) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.BAD_REQUEST,
+
+                    "Invalid or expired password reset link"
+            );
+        }
+
+
+        // 7. Return success without generating a JWT.
+
+        return new AuthMessageResponse(
+
+                "Password reset successfully. " +
+                        "Please sign in using your new password."
         );
     }
 
