@@ -1,86 +1,186 @@
 package com.cinemaapp.cinema.service;
 
-import com.cinemaapp.cinema.dto.CinemaResponse;
-import com.cinemaapp.cinema.dto.RegisterRequest;
+import com.cinemaapp.cinema.auth.AuthChallengeService;
+import com.cinemaapp.cinema.auth.AuthEmailGatewayService;
+
+import com.cinemaapp.cinema.dto.*;
 import com.cinemaapp.cinema.entity.Cinema;
+import com.cinemaapp.cinema.enums.AuthChallengePurpose;
 import com.cinemaapp.cinema.repository.CinemaRepository;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import com.cinemaapp.cinema.dto.LoginRequest;
-import com.cinemaapp.cinema.dto.LoginResponse;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Locale;
 
-/**
- * Service handling cinema manager registration and login authentication.
- *
- * <p>Handles manager account registration (with BCrypt password hashing) and login
- * (checking the password and issuing a JWT token).
- */
 @Service
 public class AuthService {
 
     private final CinemaRepository cinemaRepository;
+
     private final PasswordEncoder passwordEncoder;
 
     private final JwtService jwtService;
 
+    private final AuthChallengeService challengeService;
+
+    private final AuthEmailGatewayService emailGateway;
+
+    private final String frontendBaseUrl;
+
+    private final byte[] enrollmentKey;
+
+    private final String dummyPasswordHash;
+
+
+    // ========================================
+    // CONSTRUCTOR
+    // ========================================
+
     public AuthService(
             CinemaRepository cinemaRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService
+            JwtService jwtService,
+            AuthChallengeService challengeService,
+            AuthEmailGatewayService emailGateway,
+
+            @Value("${app.auth.frontend-base-url}")
+            String frontendBaseUrl,
+
+            @Value("${app.auth.manager-enrollment-key}")
+            String enrollmentKey
     ) {
+
         this.cinemaRepository = cinemaRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.challengeService = challengeService;
+        this.emailGateway = emailGateway;
+
+        this.frontendBaseUrl =
+                validateFrontendUrl(frontendBaseUrl);
+
+        if (enrollmentKey == null ||
+                !enrollmentKey.matches("[0-9a-fA-F]{64}")) {
+
+            throw new IllegalStateException(
+                    "Invalid manager enrollment key"
+            );
+        }
+
+        this.enrollmentKey = enrollmentKey.getBytes(
+                StandardCharsets.UTF_8
+        );
+
+        this.dummyPasswordHash =
+                passwordEncoder.encode("dummy-authentication-password");
     }
 
-    /**
-     * Registers the cinema manager account if no cinema has been registered yet.
-     *
-     * <p>Enforces the single-cinema business rule and hashes the password with BCrypt
-     * before persisting to PostgreSQL.
-     *
-     * @param request validated registration payload containing name, address, email, and raw password
-     * @return safe {@link CinemaResponse} omitting the password hash
-     * @throws ResponseStatusException with HTTP 409 Conflict if the email is taken or a cinema already exists
-     */
-    public CinemaResponse register(RegisterRequest request) {
 
-        // Normalize email so comparisons and uniqueness checks are case-insensitive
-        String email = request.getEmail().trim().toLowerCase();
+    // ========================================
+    // REGISTER MANAGER
+    // ========================================
 
-        // Check whether this email is already registered
+    public CinemaResponse register(
+            RegisterRequest request,
+            String suppliedEnrollmentKey
+    ) {
+
+        // 1. Authorize manager registration.
+
+        if (suppliedEnrollmentKey == null ||
+                !MessageDigest.isEqual(
+
+                        enrollmentKey,
+
+                        suppliedEnrollmentKey.getBytes(
+                                StandardCharsets.UTF_8
+                        )
+
+                )) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Manager registration is not authorized"
+            );
+        }
+
+
+        // 2. Normalize email.
+
+        String email = normalizeEmail(
+                request.getEmail()
+        );
+
+
+        // 3. Check duplicate account.
+
         if (cinemaRepository.existsByEmail(email)) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "This email is already registered"
             );
         }
 
-//        // Only one cinema account is allowed in this single-cinema application
-//        if (cinemaRepository.count() > 0) {
-//            throw new ResponseStatusException(
-//                    HttpStatus.CONFLICT,
-//                    "A cinema account has already been registered"
-//            );
-//        }
 
-        // Create the cinema entity
+        // 4. Validate BCrypt password length.
+
+        if (request.getPassword()
+                .getBytes(StandardCharsets.UTF_8)
+                .length > 72) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Password must not exceed 72 UTF-8 bytes"
+            );
+        }
+
+
+        // 5. Create cinema account.
+
         Cinema cinema = new Cinema();
 
-        cinema.setName(request.getName().trim());
-        cinema.setAddress(request.getAddress());
+        cinema.setName(
+                request.getName().trim()
+        );
+
+        cinema.setAddress(
+                request.getAddress()
+        );
+
         cinema.setEmail(email);
 
-        // Hash the raw password with BCrypt before saving; plain-text passwords are never stored
-        cinema.setPassword(passwordEncoder.encode(request.getPassword()));
+        cinema.setPassword(
+                passwordEncoder.encode(
+                        request.getPassword()
+                )
+        );
 
-        // Save the cinema account in PostgreSQL
-        Cinema savedCinema = cinemaRepository.save(cinema);
+        cinema.setEmailVerified(false);
 
-        // Return safe account details (excluding the password hash)
+        cinema.setAuthVersion(0L);
+
+
+        // 6. Persist account.
+
+        Cinema savedCinema =
+                cinemaRepository.save(cinema);
+
+
+        // 7. Create verification challenge and send email.
+
+        sendVerificationEmail(savedCinema);
+
+
+        // 8. Return safe account information.
+
         return new CinemaResponse(
                 savedCinema.getId(),
                 savedCinema.getName(),
@@ -89,44 +189,278 @@ public class AuthService {
         );
     }
 
-    /**
-     * Authenticates a cinema manager using email and password and issues a JWT access token.
-     *
-     * @param request validated login credentials
-     * @return {@link LoginResponse} containing the signed JWT and {@code "Bearer"} token type
-     * @throws ResponseStatusException with HTTP 401 Unauthorized when email or password is invalid
-     */
-    public LoginResponse login(LoginRequest request) {
 
-        // Normalize email using Locale.ROOT to avoid locale-specific casing differences
-        String email = request.getEmail()
-                .trim()
-                .toLowerCase(Locale.ROOT);
+    // ========================================
+    // VERIFY EMAIL
+    // ========================================
 
-        // Find the cinema account; returns the same generic 401 message to avoid leaking account existence
-        Cinema cinema = cinemaRepository.findByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Invalid email or password"
-                ));
+    public AuthMessageResponse verifyEmail(
+            VerifyEmailRequest request
+    ) {
 
-        // Verify the entered password against the stored salted BCrypt hash
-        boolean passwordMatches = passwordEncoder.matches(
-                request.getPassword(),
-                cinema.getPassword()
-        );
+        AuthChallengeService.VerificationResult result =
 
-        if (!passwordMatches) {
+                challengeService.consume(
+
+                        request.challengeId(),
+
+                        AuthChallengePurpose.VERIFY_EMAIL,
+
+                        request.token(),
+
+                        cinema ->
+                                cinema.setEmailVerified(true)
+                );
+
+
+        // Transaction has completed before this check.
+
+        if (!result.verified()) {
+
             throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Invalid email or password"
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid or expired verification link"
             );
         }
 
-        // Generate a signed JWT encoding the cinema's database ID as the subject
-        String token = jwtService.generateToken(cinema.getId());
+        return new AuthMessageResponse(
+                "Email verified successfully"
+        );
+    }
 
-        // Return authentication token
-        return new LoginResponse(token, "Bearer");
+
+    // ========================================
+    // RESEND VERIFICATION EMAIL
+    // ========================================
+
+    public AuthMessageResponse resendVerification(
+            LoginRequest request
+    ) {
+
+        // Require valid account credentials.
+
+        Cinema cinema = authenticate(
+                request.getEmail(),
+                request.getPassword()
+        );
+
+
+        // Only unverified accounts need another email.
+
+        if (!cinema.isEmailVerified()) {
+
+            sendVerificationEmail(cinema);
+        }
+
+        return new AuthMessageResponse(
+                "If verification is required, " +
+                        "a verification email has been requested"
+        );
+    }
+
+
+    // ========================================
+    // LOGIN
+    // ========================================
+
+    public LoginResponse login(LoginRequest request) {
+
+        // 1. Validate email and password.
+
+        Cinema cinema = authenticate(
+                request.getEmail(),
+                request.getPassword()
+        );
+
+
+        // 2. Require verified email.
+
+        if (!cinema.isEmailVerified()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Please verify your email address"
+            );
+        }
+
+
+        // 3. Generate JWT.
+        // We will replace this with OTP in Lesson 7.
+
+        String token = jwtService.generateToken(
+                cinema.getId(),
+                cinema.getAuthVersion()
+        );
+
+        return new LoginResponse(
+                token,
+                "Bearer"
+        );
+    }
+
+
+    // ========================================
+    // VALIDATE EMAIL AND PASSWORD
+    // ========================================
+
+    private Cinema authenticate(
+            String email,
+            String password
+    ) {
+
+        String normalizedEmail =
+                normalizeEmail(email);
+
+        if (password.getBytes(StandardCharsets.UTF_8)
+                .length > 72) {
+
+            throw invalidCredentials();
+        }
+
+        Cinema cinema = cinemaRepository
+                .findByEmail(normalizedEmail)
+                .orElse(null);
+
+        String storedHash = cinema == null
+                ? dummyPasswordHash
+                : cinema.getPassword();
+
+        boolean passwordMatches =
+                passwordEncoder.matches(
+                        password,
+                        storedHash
+                );
+
+        if (cinema == null || !passwordMatches) {
+
+            throw invalidCredentials();
+        }
+
+        return cinema;
+    }
+
+
+    // ========================================
+    // CREATE AND SEND VERIFICATION EMAIL
+    // ========================================
+
+    private void sendVerificationEmail(Cinema cinema) {
+
+        AuthChallengeService.IssuedChallenge challenge =
+
+                challengeService.issue(
+
+                        cinema.getId(),
+
+                        cinema.getEmail(),
+
+                        cinema.getAuthVersion(),
+
+                        AuthChallengePurpose.VERIFY_EMAIL
+                );
+
+
+        // Challenge transaction has committed.
+
+
+        String verificationLink =
+
+                frontendBaseUrl
+
+                        + "/verify-email"
+
+                        + "#challengeId="
+
+                        + challenge.challengeId()
+
+                        + "&token="
+
+                        + challenge.secret();
+
+
+        int expiryMinutes = Math.toIntExact(
+
+                AuthChallengePurpose.VERIFY_EMAIL
+                        .getValidity()
+                        .toMinutes()
+        );
+
+
+        try {
+
+            emailGateway.send(
+
+                    AuthEmailGatewayService
+                            .EmailType.VERIFY_EMAIL,
+
+                    challenge.email(),
+
+                    verificationLink,
+
+                    expiryMinutes
+            );
+
+        } catch (ResponseStatusException exception) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.SERVICE_UNAVAILABLE,
+
+                    "Account saved, but verification email " +
+                            "delivery could not be confirmed. " +
+                            "Please use resend verification."
+            );
+        }
+    }
+
+
+    // ========================================
+    // HELPER METHODS
+    // ========================================
+
+    private String normalizeEmail(String email) {
+
+        return email.trim()
+                .toLowerCase(Locale.ROOT);
+    }
+
+
+    private ResponseStatusException invalidCredentials() {
+
+        return new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid email or password"
+        );
+    }
+
+
+    private static String validateFrontendUrl(String value) {
+
+        URI uri = URI.create(value.trim());
+
+        String scheme = uri.getScheme();
+
+        boolean https = "https".equalsIgnoreCase(scheme);
+
+        boolean localHttp =
+                "http".equalsIgnoreCase(scheme) &&
+                        ("localhost".equalsIgnoreCase(uri.getHost()) ||
+                                "127.0.0.1".equals(uri.getHost()));
+
+        if ((!https && !localHttp) ||
+                uri.getHost() == null ||
+                uri.getUserInfo() != null ||
+                uri.getQuery() != null ||
+                uri.getFragment() != null ||
+                !(uri.getPath().isEmpty() ||
+                        uri.getPath().equals("/"))) {
+
+            throw new IllegalStateException(
+                    "Invalid authentication frontend base URL"
+            );
+        }
+
+        return uri.toString()
+                .replaceFirst("/$", "");
     }
 }

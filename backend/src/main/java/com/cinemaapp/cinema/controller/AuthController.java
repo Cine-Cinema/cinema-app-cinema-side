@@ -1,10 +1,7 @@
 package com.cinemaapp.cinema.controller;
 
 import com.cinemaapp.cinema.auth.AuthRateLimiter;
-import com.cinemaapp.cinema.dto.CinemaResponse;
-import com.cinemaapp.cinema.dto.RegisterRequest;
-import com.cinemaapp.cinema.dto.LoginRequest;
-import com.cinemaapp.cinema.dto.LoginResponse;
+import com.cinemaapp.cinema.dto.*;
 import com.cinemaapp.cinema.service.AuthService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,11 +21,8 @@ public class AuthController {
 
 
     public AuthController(
-
             AuthService authService,
-
             AuthRateLimiter authRateLimiter
-
     ) {
 
         this.authService = authService;
@@ -37,27 +31,92 @@ public class AuthController {
     }
 
 
-    // Registration endpoint.
+    // ========================================
+    // REGISTER
+    // ========================================
 
     @PostMapping("/register")
     public ResponseEntity<CinemaResponse> register(
 
-            @Valid @RequestBody RegisterRequest request
+            @Valid @RequestBody RegisterRequest request,
+
+            @RequestHeader(
+                    value = "X-Cine-Enrollment-Key",
+                    required = false
+            )
+            String enrollmentKey,
+
+            HttpServletRequest httpRequest
 
     ) {
 
+        authRateLimiter.checkRegistration(
+                httpRequest.getRemoteAddr()
+        );
+
         CinemaResponse response =
-                authService.register(request);
+                authService.register(
+                        request,
+                        enrollmentKey
+                );
 
         return ResponseEntity
-
                 .status(HttpStatus.CREATED)
-
                 .body(response);
     }
 
 
-    // Login endpoint with rate limiting.
+    // ========================================
+    // VERIFY EMAIL
+    // ========================================
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<AuthMessageResponse> verifyEmail(
+
+            @Valid @RequestBody VerifyEmailRequest request,
+
+            HttpServletRequest httpRequest
+
+    ) {
+
+        authRateLimiter.checkVerifyEmail(
+                httpRequest.getRemoteAddr()
+        );
+
+        return ResponseEntity.ok(
+                authService.verifyEmail(request)
+        );
+    }
+
+
+    // ========================================
+    // RESEND VERIFICATION EMAIL
+    // ========================================
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<AuthMessageResponse>
+    resendVerification(
+
+            @Valid @RequestBody LoginRequest request,
+
+            HttpServletRequest httpRequest
+
+    ) {
+
+        authRateLimiter.checkResendVerification(
+                request.getEmail(),
+                httpRequest.getRemoteAddr()
+        );
+
+        return ResponseEntity.ok(
+                authService.resendVerification(request)
+        );
+    }
+
+
+    // ========================================
+    // LOGIN
+    // ========================================
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
@@ -68,22 +127,13 @@ public class AuthController {
 
     ) {
 
-        // Check rate limits before checking credentials.
-
         authRateLimiter.checkLogin(
-
                 request.getEmail(),
-
                 httpRequest.getRemoteAddr()
-
         );
 
-
-        // Continue normal authentication.
-
-        LoginResponse response =
-                authService.login(request);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(
+                authService.login(request)
+        );
     }
 }
