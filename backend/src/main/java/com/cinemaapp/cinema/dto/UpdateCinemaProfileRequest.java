@@ -6,7 +6,10 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Request DTO for {@code PUT /api/cinema/profile} used to update the cinema's display
- * name, optional address, and login email.
+ * name and optional address.
+ *
+ * <p>{@code email} must still match the authenticated manager's existing email; direct login-email
+ * changes are rejected by {@link com.cinemaapp.cinema.service.CinemaProfileService}.
  */
 public class UpdateCinemaProfileRequest {
 

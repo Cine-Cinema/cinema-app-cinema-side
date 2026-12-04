@@ -1,14 +1,15 @@
 /**
  * Cinema manager profile & workspace settings: GET/PUT /api/cinema/profile.
- * Uses UpdateCinemaProfileRequest fields: name (<=100), address (<=200), email (<=100).
- * Warns the manager with an explicit confirmation dialog before changing their login email.
+ * Allows editing cinema name (<=100) and optional address (<=200).
+ *
+ * Security rule: manager login email is read-only because CinemaProfileService blocks direct
+ * email changes (email is bound to email verification, login OTPs, and password recovery).
  */
 import React, { useEffect, useState } from 'react';
 import {
   Building2, MapPin, Mail, ShieldCheck, CalendarDays, Users,
-  Sparkles, Info, Pencil, RefreshCw
+  Sparkles, Info, Pencil, RefreshCw, LockKeyhole
 } from 'lucide-react';
-import { ConfirmModal } from '../components/UI';
 import { profilePayload } from '../lib/api';
 
 export default function Profile({
@@ -22,7 +23,6 @@ export default function Profile({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [confirmEmailChange, setConfirmEmailChange] = useState(false);
 
   useEffect(() => {
     if (profile) {
@@ -34,39 +34,35 @@ export default function Profile({
     }
   }, [profile]);
 
-  async function executeSave() {
-    setBusy(true);
-    setError('');
-    try {
-      await onSaveProfile(form);
-      setEditing(false);
-      setConfirmEmailChange(false);
-    } catch (err) {
-      setError(err.message || 'Unable to update cinema profile.');
-      setConfirmEmailChange(false);
-      notice(err.message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleSubmit(event) {
     event.preventDefault();
+    if (busy) return;
     setError('');
-    let validated;
+
+    // Preserve the server's authoritative email value because direct email changes are restricted.
+    const submission = {
+      name: form.name,
+      address: form.address,
+      email: profile?.email || form.email,
+    };
+
     try {
-      validated = profilePayload(form);
+      profilePayload(submission);
     } catch (err) {
       setError(err.message);
       return;
     }
 
-    if (profile?.email && validated.email.toLowerCase() !== String(profile.email).toLowerCase()) {
-      setConfirmEmailChange(true);
-      return;
+    setBusy(true);
+    try {
+      await onSaveProfile(submission);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message || 'Unable to update cinema profile.');
+      notice(err.message, 'error');
+    } finally {
+      setBusy(false);
     }
-
-    await executeSave();
   }
 
   return (
@@ -75,7 +71,7 @@ export default function Profile({
         <div>
           <div className="eyebrow"><span className="eyebrow-line" /> WORKSPACE SETTINGS</div>
           <h1>Cinema profile</h1>
-          <p>Manage your manager account details and cinema workspace summary.</p>
+          <p>Manage your cinema workspace details and review single-hall operating policies.</p>
         </div>
         <span className="readonly-pill"><ShieldCheck size={16} /> Manager workspace</span>
       </div>
@@ -119,6 +115,13 @@ export default function Profile({
               disabled={loading || !profile}
               onClick={() => {
                 setError('');
+                if (profile && !editing) {
+                  setForm({
+                    name: profile.name || '',
+                    address: profile.address || '',
+                    email: profile.email || '',
+                  });
+                }
                 setEditing((v) => !v);
               }}
             >
@@ -150,14 +153,20 @@ export default function Profile({
                   />
                 </label>
                 <label>
-                  Manager email <span>*</span>
-                  <input
-                    type="email"
-                    required
-                    maxLength={100}
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  />
+                  Manager email (read-only)
+                  <div className="readonly-input-wrap">
+                    <LockKeyhole size={15} aria-hidden="true" />
+                    <input
+                      type="email"
+                      value={profile?.email || form.email}
+                      readOnly
+                      aria-readonly="true"
+                      className="readonly-input"
+                    />
+                  </div>
+                  <small className="field-hint">
+                    Login email cannot be changed directly because it protects email verification, OTP delivery, and password recovery.
+                  </small>
                 </label>
                 <button type="submit" className="button button-primary" disabled={busy}>
                   {busy ? 'Saving…' : 'Save profile'}
@@ -169,10 +178,10 @@ export default function Profile({
           <div className="settings-note">
             <Info size={19} />
             <div>
-              <strong>Manager account &amp; shared hall</strong>
+              <strong>Manager account &amp; security</strong>
               <p>
-                All registered cinema managers manage the same Screen 01 catalog and bookings.
-                Changing this email updates the sign-in address for this account.
+                All verified cinema managers operate on the same Screen 01 catalog and bookings.
+                For account security, login email addresses are locked after registration.
               </p>
             </div>
           </div>
@@ -208,19 +217,6 @@ export default function Profile({
           </div>
         </div>
       </div>
-
-      {confirmEmailChange && (
-        <ConfirmModal
-          title="Change manager account email?"
-          subtitle={`From ${profile?.email} to ${form.email.trim()}`}
-          message="This changes the email address used to sign in to this manager account. Are you sure you want to continue?"
-          confirmLabel="Update email & profile"
-          busy={busy}
-          error={error}
-          onConfirm={executeSave}
-          onCancel={() => setConfirmEmailChange(false)}
-        />
-      )}
     </>
   );
 }

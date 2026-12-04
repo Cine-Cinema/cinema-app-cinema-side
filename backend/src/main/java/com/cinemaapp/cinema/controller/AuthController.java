@@ -9,8 +9,21 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * REST controller exposing all cinema manager authentication endpoints under {@code /api/auth}.
+ *
+ * <p>Public endpoints (permitted in {@link com.cinemaapp.cinema.config.SecurityConfig}):
+ * {@code /register}, {@code /verify-email}, {@code /resend-verification}, {@code /forgot-password},
+ * {@code /reset-password}, {@code /login} (Step 1), and {@code /verify-otp} (Step 2).
+ *
+ * <p>Protected endpoint (requires a valid Manager JWT): {@code POST /api/auth/logout}.
+ * Every public endpoint enforces rate limiting via {@link AuthRateLimiter} before delegating
+ * business logic to {@link AuthService}.
+ */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -35,6 +48,10 @@ public class AuthController {
     // REGISTER
     // ========================================
 
+    /**
+     * Registers a new unverified manager account after validating the {@code X-Cine-Enrollment-Key}
+     * header and sends an email verification link via n8n Gmail.
+     */
     @PostMapping("/register")
     public ResponseEntity<CinemaResponse> register(
 
@@ -66,9 +83,13 @@ public class AuthController {
     }
 
     // ========================================
-// FORGOT PASSWORD
-// ========================================
+    // FORGOT PASSWORD
+    // ========================================
 
+    /**
+     * Accepts a password recovery request and returns HTTP 202 Accepted with a generic message
+     * so attackers cannot determine whether an email is registered.
+     */
     @PostMapping("/forgot-password")
     public ResponseEntity<AuthMessageResponse> forgotPassword(
 
@@ -98,9 +119,13 @@ public class AuthController {
     }
 
     // ========================================
-// RESET PASSWORD
-// ========================================
+    // RESET PASSWORD
+    // ========================================
 
+    /**
+     * Consumes a single-use password reset token, updates the manager password hash, and
+     * increments {@code auth_version} to revoke older JWTs.
+     */
     @PostMapping("/reset-password")
     public ResponseEntity<AuthMessageResponse> resetPassword(
 
@@ -127,6 +152,10 @@ public class AuthController {
     // VERIFY EMAIL
     // ========================================
 
+    /**
+     * Consumes a single-use email verification token via POST (never GET) and marks the
+     * account email as verified.
+     */
     @PostMapping("/verify-email")
     public ResponseEntity<AuthMessageResponse> verifyEmail(
 
@@ -150,6 +179,9 @@ public class AuthController {
     // RESEND VERIFICATION EMAIL
     // ========================================
 
+    /**
+     * Re-sends a verification email after validating the manager's email and password.
+     */
     @PostMapping("/resend-verification")
     public ResponseEntity<AuthMessageResponse>
     resendVerification(
@@ -171,12 +203,14 @@ public class AuthController {
     }
 
 
-
-
     // ========================================
-    // LOGIN - STEP 1
+    // LOGIN - STEP 1 (PASSWORD -> OTP CHALLENGE)
     // ========================================
 
+    /**
+     * Validates manager email/password and verified status, then issues a 6-digit login OTP
+     * challenge without returning a JWT.
+     */
     @PostMapping("/login")
     public ResponseEntity<LoginChallengeResponse> login(
 
@@ -202,9 +236,12 @@ public class AuthController {
 
 
     // ========================================
-// LOGIN - STEP 2
-// ========================================
+    // LOGIN - STEP 2 (OTP -> JWT)
+    // ========================================
 
+    /**
+     * Verifies the 6-digit OTP against the issued challenge and returns a signed JWT Bearer token.
+     */
     @PostMapping("/verify-otp")
     public ResponseEntity<LoginResponse> verifyOtp(
 
@@ -224,6 +261,28 @@ public class AuthController {
 
                 authService.verifyOtp(request)
         );
+    }
+
+    // ========================================
+    // LOGOUT (AUTHENTICATED)
+    // ========================================
+
+    /**
+     * Revokes all active JWT sessions for the signed-in manager account by incrementing
+     * {@code auth_version} on the server. Requires a valid Bearer JWT.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<AuthMessageResponse> logout(
+            @AuthenticationPrincipal Long cinemaId
+    ) {
+        if (cinemaId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Authentication required"
+            );
+        }
+
+        return ResponseEntity.ok(authService.logout(cinemaId));
     }
 
 }

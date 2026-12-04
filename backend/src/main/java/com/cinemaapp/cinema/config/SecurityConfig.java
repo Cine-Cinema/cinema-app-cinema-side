@@ -1,25 +1,23 @@
 package com.cinemaapp.cinema.config;
 
+import com.cinemaapp.cinema.exception.ApiErrorResponseWriter;
 import com.cinemaapp.cinema.service.JwtService;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import com.cinemaapp.cinema.exception.ApiErrorResponseWriter;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.web.access.AccessDeniedHandler;
 
 /**
  * Central Spring Security configuration for the stateless JWT-based REST API.
  *
  * <p>Sets up the stateless JWT security chain ({@link SecurityFilterChain}).
- * It splits public endpoints from protected endpoints that need a JWT,
- * and returns 401/403 errors as JSON.
+ * It separates public authentication/poster endpoints from protected manager endpoints
+ * (including {@code POST /api/auth/logout}) and formats 401/403 security errors as JSON.
  */
 @Configuration
 @EnableWebSecurity
@@ -64,7 +62,7 @@ public class SecurityConfig {
                 // Define endpoint-level authorization rules (evaluated in declaration order)
                 .authorizeHttpRequests(auth -> auth
 
-                        // Public authentication endpoints so a cinema manager can register or log in
+                        // Public authentication endpoints (registration, verification, recovery, 2-step OTP login)
                         .requestMatchers(
 
                                 HttpMethod.POST,
@@ -85,31 +83,36 @@ public class SecurityConfig {
 
                         ).permitAll()
 
+                        // Server-side logout requires a valid JWT so we know which account's auth_version to bump.
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/auth/logout"
+                        ).authenticated()
+
                         // The Daily Report endpoint uses its own secret-header authentication.
                         // Its controller rejects missing or incorrect keys with HTTP 401.
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/automation/daily-report"
                         ).permitAll()
 
-
+                        // Chatbot requests require a valid Cinema Manager JWT.
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/chatbot/message"
                         ).authenticated()
 
                         // Public movie poster download endpoint so frontend <img> tags and external
-                        // services can display posters without requiring a manager JWT
+                        // services can display posters without requiring a manager JWT.
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/movies/*/poster"
                         ).permitAll()
 
-                        // Development test endpoint (whitelisted here if added/used during setup)
+                        // Whitelisted probe path (no controller currently implements /api/hello; returns 404).
                         .requestMatchers("/api/hello").permitAll()
 
-                        // All other endpoints (movies, showtimes, profile, poster mutations) require a valid JWT
+                        // All other endpoints (movies, showtimes, reservations, profile, poster mutations) require a JWT.
                         .anyRequest().authenticated()
                 )
 

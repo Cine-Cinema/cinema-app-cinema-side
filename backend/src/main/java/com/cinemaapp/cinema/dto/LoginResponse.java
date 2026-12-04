@@ -1,8 +1,10 @@
 package com.cinemaapp.cinema.dto;
 
 /**
- * Response DTO returned by {@code POST /api/auth/login} containing the signed JWT
+ * Response DTO returned by {@code POST /api/auth/verify-otp} containing the signed JWT
  * and the HTTP Authorization scheme ({@code "Bearer"}).
+ *
+ * <p>Issued only after Step 2 login OTP verification completes.
  */
 public class LoginResponse {
 

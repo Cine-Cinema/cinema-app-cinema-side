@@ -3,6 +3,13 @@ package com.cinemaapp.cinema.ratelimit;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Thread-safe in-memory fixed-window rate limiter shared by authentication and chatbot endpoints.
+ *
+ * <p>Tracks request counts per key (such as IP address, normalized email, or {@code cinemaId})
+ * within a fixed millisecond window, evicts expired windows on access, and caps tracked keys
+ * at {@value #MAX_TRACKED_KEYS} to prevent memory exhaustion attacks.
+ */
 public class FixedWindowRateLimiter<K> {
 
     private static final int MAX_TRACKED_KEYS = 10_000;
@@ -35,7 +42,13 @@ public class FixedWindowRateLimiter<K> {
         this.windowMillis = windowMillis;
     }
 
-
+    /**
+     * Attempts to consume one request slot for {@code key} at {@code nowMillis}.
+     *
+     * @param key       rate-limit bucket identifier (must not be null)
+     * @param nowMillis current epoch timestamp in milliseconds
+     * @return {@code true} if the request is allowed, or {@code false} if limit/capacity is reached
+     */
     public synchronized boolean tryAcquire(
 
             K key,
@@ -52,7 +65,7 @@ public class FixedWindowRateLimiter<K> {
         }
 
 
-        // 2. Remove expired windows.
+        // 2. Remove expired windows so memory stays bounded over time.
 
         windows.entrySet().removeIf(
 
@@ -62,12 +75,12 @@ public class FixedWindowRateLimiter<K> {
         );
 
 
-        // 3. Find the existing request window.
+        // 3. Find the existing request window for this key.
 
         Window current = windows.get(key);
 
 
-        // 4. Create a new window if necessary.
+        // 4. Create a new window if none is active, guarding against key-flooding DoS.
 
         if (current == null) {
 
@@ -93,7 +106,7 @@ public class FixedWindowRateLimiter<K> {
         }
 
 
-        // 5. Reject requests exceeding the limit.
+        // 5. Reject requests once the window's limit is reached.
 
         if (current.count() >= maxRequests) {
 
@@ -101,7 +114,7 @@ public class FixedWindowRateLimiter<K> {
         }
 
 
-        // 6. Increment the request counter.
+        // 6. Increment the request counter while preserving the window expiration timestamp.
 
         windows.put(
 
@@ -119,8 +132,6 @@ public class FixedWindowRateLimiter<K> {
         return true;
     }
 
-
-    // 7. Store the state of one request window.
 
     private record Window(
 

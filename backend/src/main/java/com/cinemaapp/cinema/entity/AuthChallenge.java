@@ -6,6 +6,14 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * JPA entity for the {@code auth_challenge} table storing single-use authentication challenges
+ * ({@code VERIFY_EMAIL}, {@code RESET_PASSWORD}, and {@code LOGIN_OTP}).
+ *
+ * <p>Never stores raw OTPs or raw URL tokens — only the HMAC-SHA256 hex digest in
+ * {@code secret_digest}. Bound to the target account's {@code target_email} and
+ * {@code auth_version} so password resets or logouts immediately invalidate older challenges.
+ */
 @Entity
 @Table(name = "auth_challenge")
 public class AuthChallenge {
@@ -105,21 +113,25 @@ public class AuthChallenge {
         return failedAttempts;
     }
 
+    /** Returns {@code true} once {@code now} reaches or passes {@code expiresAt}. */
     public boolean isExpired(Instant now) {
 
         return !now.isBefore(expiresAt);
     }
 
+    /** Returns {@code true} if this challenge was already used or invalidated. */
     public boolean isConsumed() {
 
         return consumedAt != null;
     }
 
+    /** Marks the challenge as consumed at {@code now} so it cannot be reused. */
     public void consume(Instant now) {
 
         this.consumedAt = now;
     }
 
+    /** Increments the persistent failed-verification attempt counter. */
     public void recordFailedAttempt() {
 
         this.failedAttempts++;

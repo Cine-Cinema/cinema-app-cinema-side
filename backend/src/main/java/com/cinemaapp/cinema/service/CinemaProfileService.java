@@ -14,8 +14,10 @@ import java.util.Locale;
 /**
  * Service responsible for reading and updating the authenticated cinema's profile details.
  *
- * <p>Reads the cinema profile using {@code cinemaId} from the JWT and checks for
- * duplicate emails inside a transaction when updating.
+ * <p>Called by {@link com.cinemaapp.cinema.controller.CinemaProfileController}.
+ * Reads the cinema profile using {@code cinemaId} extracted from the validated JWT.
+ * Direct login-email changes are blocked here because email addresses control email verification,
+ * login OTP delivery, and password recovery challenges.
  */
 @Service
 public class CinemaProfileService {
@@ -27,19 +29,19 @@ public class CinemaProfileService {
     }
 
     /**
-     * Retrieves the profile of the currently authenticated cinema.
+     * Retrieves the profile of the currently authenticated cinema manager.
      *
-     * <p>{@code @Transactional(readOnly = true)} allows Hibernate and PostgreSQL to skip
-     * dirty-checking overhead since no entity state is modified.
+     * <p>Uses a standard read-only lookup ({@code findById}) rather than a pessimistic write lock
+     * because {@code GET /api/cinema/profile} does not modify database rows.
      *
      * @param cinemaId authenticated cinema ID extracted from the JWT
-     * @return public cinema profile fields (without password)
+     * @return public cinema profile fields (without password hash)
      * @throws ResponseStatusException with HTTP 404 Not Found if the cinema ID does not exist
      */
     @Transactional(readOnly = true)
     public CinemaResponse getProfile(Long cinemaId) {
 
-        Cinema cinema = cinemaRepository.findByIdForUpdate(cinemaId)
+        Cinema cinema = cinemaRepository.findById(cinemaId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Cinema account not found"
@@ -49,14 +51,16 @@ public class CinemaProfileService {
     }
 
     /**
-     * Updates the authenticated cinema's name, optional address, and email inside a single
-     * database transaction.
+     * Updates the authenticated cinema's name and optional address inside a database transaction.
+     *
+     * <p>Rejects any attempt to change the manager's login email with HTTP 400 Bad Request,
+     * because changing a verified sign-in email would require re-verification and challenge migration.
      *
      * @param cinemaId authenticated cinema ID extracted from the JWT
      * @param request  validated profile update payload
      * @return updated {@link CinemaResponse}
-     * @throws ResponseStatusException with HTTP 404 if the account is missing, or 409 Conflict
-     *                                 if the new email belongs to a different account
+     * @throws ResponseStatusException with HTTP 404 if the account is missing, or 400 Bad Request
+     *                                 if the submitted email differs from the account's current email
      */
     @Transactional
     public CinemaResponse updateProfile(
@@ -64,6 +68,7 @@ public class CinemaProfileService {
             UpdateCinemaProfileRequest request
     ) {
 
+        // Lock the cinema row for update so concurrent profile/auth updates serialize cleanly.
         Cinema cinema = cinemaRepository.findByIdForUpdate(cinemaId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -74,6 +79,7 @@ public class CinemaProfileService {
                 .trim()
                 .toLowerCase(Locale.ROOT);
 
+        // Block direct login-email changes for security (email drives OTP and password reset).
         if (!email.equals(cinema.getEmail())) {
 
             throw new ResponseStatusException(
@@ -82,7 +88,7 @@ public class CinemaProfileService {
             );
         }
 
-        // Update profile fields; convert blank addresses to null so empty strings aren't stored
+        // Update allowed profile fields; convert blank addresses to null so empty strings aren't stored.
         cinema.setName(request.getName().trim());
 
         cinema.setAddress(
@@ -92,16 +98,13 @@ public class CinemaProfileService {
                         : request.getAddress().trim()
         );
 
-
-
-        // Save updated cinema
         Cinema updatedCinema = cinemaRepository.save(cinema);
 
         return toResponse(updatedCinema);
     }
 
     /**
-     * Maps a {@link Cinema} entity to {@link CinemaResponse}, ensuring the password hash
+     * Maps a {@link Cinema} entity to {@link CinemaResponse}, ensuring the BCrypt password hash
      * is never exposed over the REST API.
      */
     private CinemaResponse toResponse(Cinema cinema) {

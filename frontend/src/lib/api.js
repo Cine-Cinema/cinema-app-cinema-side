@@ -2,8 +2,11 @@
  * Centralized Cinema REST API client and domain normalization helpers.
  *
  * Every endpoint path below was verified directly against the Spring Boot controllers
- * in backend/src/main/java/com/cinemaapp/cinema/controller/:
- *   - AuthController:           POST /api/auth/register | POST /api/auth/login
+ * in backend/src/main/java/com/cinemaapp/cinema/controller/ (and chatbot/automation):
+ *   - AuthController:           POST /api/auth/register | POST /api/auth/verify-email
+ *                               POST /api/auth/resend-verification | POST /api/auth/forgot-password
+ *                               POST /api/auth/reset-password | POST /api/auth/login
+ *                               POST /api/auth/verify-otp | POST /api/auth/logout
  *   - CinemaProfileController:  GET, PUT /api/cinema/profile
  *   - MovieController:          GET, POST /api/movies | GET, PUT, DELETE /api/movies/{id}
  *                               PATCH /api/movies/{id}/archive | POST /api/movies/{id}/purge
@@ -14,14 +17,18 @@
  *   - ReservationController:    GET /api/reservations | GET /api/reservations/{id}
  *                               PUT /api/reservations/{id}/paid | POST /api/reservations/{id}/cancel
  *                               GET /api/reservations/archive
+ *   - ChatbotController:        POST /api/chatbot/message
  *
  * In development, Vite proxies /api/* to Spring Boot on port 8082.
- * React never connects directly to Kafka, gRPC, or PostgreSQL.
+ * React never connects directly to Kafka, gRPC, n8n, or PostgreSQL.
  */
 
 const CINEMA_TIME_ZONE = 'Asia/Colombo';
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OTP_REGEX = /^\d{6}$/;
+const CHALLENGE_TOKEN_REGEX = /^[A-Za-z0-9_-]{43}$/;
+const MAX_BCRYPT_UTF8_BYTES = 72;
 
 /**
  * Allows optional environment path overrides only if they are safe relative /api paths,
@@ -47,6 +54,12 @@ const metaEnv = import.meta.env ?? {};
 export const API_PATHS = Object.freeze({
   register: '/api/auth/register',
   login: '/api/auth/login',
+  verifyOtp: '/api/auth/verify-otp',
+  verifyEmail: '/api/auth/verify-email',
+  resendVerification: '/api/auth/resend-verification',
+  forgotPassword: '/api/auth/forgot-password',
+  resetPassword: '/api/auth/reset-password',
+  logout: '/api/auth/logout',
   movies: '/api/movies',
   chatbotMessage: '/api/chatbot/message',
   movieArchive: (id) => `/api/movies/${encodeURIComponent(id)}/archive`,
@@ -71,6 +84,46 @@ export const API_PATHS = Object.freeze({
 });
 
 const origin = (metaEnv.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+/**
+ * Computes UTF-8 byte length for BCrypt's 72-byte password limit.
+ */
+export function utf8ByteLength(value) {
+  return new TextEncoder().encode(String(value || '')).length;
+}
+
+/**
+ * Performs a client-side structural check on a stored JWT string.
+ * Rejects malformed tokens, expired tokens, legacy tokens missing `ver`, and
+ * pre-OTP tokens missing `otp_verified === true`.
+ *
+ * Note: This is strictly a UX guard so stale tokens are cleared immediately on refresh;
+ * Spring Boot's JwtService remains authoritative for signature and auth_version checks.
+ */
+export function isValidStoredJwtPayload(token, nowMs = Date.now()) {
+  if (typeof token !== 'string' || !token.trim()) return false;
+  const parts = token.trim().split('.');
+  if (parts.length !== 3 || parts.some((part) => !part)) return false;
+
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const jsonText = typeof atob === 'function'
+      ? atob(padded)
+      : Buffer.from(padded, 'base64').toString('utf8');
+    const payload = JSON.parse(jsonText);
+
+    if (!payload || typeof payload !== 'object') return false;
+    if (!payload.sub) return false;
+    if (payload.otp_verified !== true) return false;
+    if (typeof payload.ver !== 'number' || !Number.isInteger(payload.ver)) return false;
+    if (typeof payload.exp !== 'number' || payload.exp * 1000 <= nowMs) return false;
+
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Standardized API error carrying HTTP status and optional Bean Validation field errors.
@@ -181,8 +234,8 @@ export function getList(value, label = 'Records') {
 
 /**
  * Validates RegisterRequest fields client-side before calling POST /api/auth/register.
- * Confirms password match locally and excludes confirmPassword from the outgoing JSON payload
- * to match backend RegisterRequest.java exactly.
+ * Confirms password match, enforces BCrypt's 72-byte limit, requires the sensitive
+ * manager enrollment key, and excludes confirmPassword and enrollmentKey from the JSON body.
  */
 export function registerPayload(form) {
   const name = String(form.name || '').trim();
@@ -190,16 +243,21 @@ export function registerPayload(form) {
   const email = String(form.email || '').trim().toLowerCase();
   const password = String(form.password || '');
   const confirmPassword = String(form.confirmPassword || '');
+  const enrollmentKey = String(form.enrollmentKey || '').trim();
 
-  if (!name) throw new Error('Cinema or manager name is required.');
+  if (!name) throw new Error('Cinema or workspace name is required.');
   if (name.length > 100) throw new Error('Name cannot exceed 100 characters.');
   if (address.length > 200) throw new Error('Address cannot exceed 200 characters.');
   if (!email) throw new Error('Email address is required.');
   if (email.length > 100) throw new Error('Email cannot exceed 100 characters.');
   if (!EMAIL_REGEX.test(email)) throw new Error('Please provide a valid email address.');
+  if (!enrollmentKey) throw new Error('Manager enrollment key is required.');
   if (!password) throw new Error('Password is required.');
   if (password.length < 8 || password.length > 100) {
     throw new Error('Password must contain between 8 and 100 characters.');
+  }
+  if (utf8ByteLength(password) > MAX_BCRYPT_UTF8_BYTES) {
+    throw new Error('Password must not exceed 72 UTF-8 bytes.');
   }
   if (password !== confirmPassword) {
     throw new Error('Passwords do not match.');
@@ -215,22 +273,29 @@ export function registerPayload(form) {
 
 /**
  * Registers a manager account via POST /api/auth/register.
- * Backend returns CinemaResponse (id, name, address, email) without a JWT,
- * so the user signs in separately at /login.
+ * Sends the user-entered enrollment key exclusively via the X-Cine-Enrollment-Key header.
+ * Backend returns CinemaResponse (id, name, address, email) without a JWT and emails a
+ * verification link via n8n Gmail.
  */
 export async function register(form) {
   const payload = registerPayload(form);
+  const enrollmentKey = String(form.enrollmentKey || '').trim();
   return request(API_PATHS.register, {
     method: 'POST',
+    headers: {
+      'X-Cine-Enrollment-Key': enrollmentKey,
+    },
     body: payload,
   });
 }
 
 /**
- * Signs in via POST /api/auth/login and extracts the JWT Bearer token.
+ * Step 1 of manager login: sends email & password to POST /api/auth/login.
+ * Expects LoginChallengeResponse ({ status: "OTP_REQUIRED", challengeId, expiresAt, expiresInSeconds })
+ * and rejects any response that tries to return a premature JWT.
  */
 export async function login(email, password) {
-  const cleanEmail = String(email || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
     throw new Error('Please enter a valid email address.');
   }
@@ -242,13 +307,203 @@ export async function login(email, password) {
     method: 'POST',
     body: { email: cleanEmail, password },
   });
-  const token = typeof data === 'string'
-    ? data
-    : data?.accessToken || data?.token || data?.jwt || data?.data?.token;
-  if (!token) {
-    throw new ApiError('Authentication response did not contain a valid token.');
+
+  if (data && typeof data === 'object' && (data.accessToken || data.token || data.jwt)) {
+    throw new ApiError('Unexpected token received before OTP verification.');
   }
-  return { token, result: data };
+
+  if (!data || data.status !== 'OTP_REQUIRED' || !UUID_REGEX.test(String(data.challengeId || ''))) {
+    throw new ApiError('Authentication response did not return a valid OTP challenge.');
+  }
+
+  return {
+    status: data.status,
+    challengeId: data.challengeId,
+    expiresAt: data.expiresAt || null,
+    expiresInSeconds: Number(data.expiresInSeconds) > 0 ? Number(data.expiresInSeconds) : 300,
+    email: cleanEmail,
+  };
+}
+
+/**
+ * Step 2 of manager login: verifies the 6-digit OTP via POST /api/auth/verify-otp
+ * and returns the signed Bearer JWT only after OTP verification succeeds.
+ * Preserves leading zeros by keeping otp strictly as a string.
+ */
+export async function verifyOtp(challengeId, otp) {
+  const cleanChallengeId = String(challengeId || '').trim();
+  const cleanOtp = String(otp || '').trim();
+
+  if (!UUID_REGEX.test(cleanChallengeId)) {
+    throw new Error('Your verification session is missing or invalid. Please sign in again.');
+  }
+  if (!OTP_REGEX.test(cleanOtp)) {
+    throw new Error('Please enter the 6-digit verification code sent to your email.');
+  }
+
+  const data = await request(API_PATHS.verifyOtp, {
+    method: 'POST',
+    body: {
+      challengeId: cleanChallengeId,
+      otp: cleanOtp,
+    },
+  });
+
+  const token = data?.accessToken;
+  if (typeof token !== 'string' || !token.trim()) {
+    throw new ApiError('OTP verification response did not contain a valid access token.');
+  }
+
+  return {
+    token,
+    tokenType: data.tokenType || 'Bearer',
+    result: data,
+  };
+}
+
+/**
+ * Parses #challengeId=<uuid>&token=<43-char-token> from an email link fragment
+ * without throwing on malformed input.
+ */
+export function parseAuthFragment(hash) {
+  const rawHash = String(hash || '').replace(/^#/, '').trim();
+  if (!rawHash) {
+    return {
+      challengeId: '',
+      token: '',
+      hasParams: false,
+      isValidFormat: false,
+    };
+  }
+
+  const params = new URLSearchParams(rawHash);
+  const challengeId = String(params.get('challengeId') || '').trim();
+  const token = String(params.get('token') || '').trim();
+  const hasParams = Boolean(challengeId || token);
+  const isValidFormat = UUID_REGEX.test(challengeId) && CHALLENGE_TOKEN_REGEX.test(token);
+
+  return {
+    challengeId,
+    token,
+    hasParams,
+    isValidFormat,
+  };
+}
+
+/**
+ * Explicitly consumes a single-use email verification link via POST /api/auth/verify-email.
+ */
+export async function verifyEmail(challengeId, token) {
+  const cleanChallengeId = String(challengeId || '').trim();
+  const cleanToken = String(token || '').trim();
+
+  if (!UUID_REGEX.test(cleanChallengeId) || !CHALLENGE_TOKEN_REGEX.test(cleanToken)) {
+    throw new Error('This verification link is missing required details or has an invalid format.');
+  }
+
+  return request(API_PATHS.verifyEmail, {
+    method: 'POST',
+    body: {
+      challengeId: cleanChallengeId,
+      token: cleanToken,
+    },
+  });
+}
+
+/**
+ * Requests a replacement email verification link via POST /api/auth/resend-verification.
+ * Backend requires both the manager's email and password.
+ */
+export async function resendVerification(email, password) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  if (!password) {
+    throw new Error('Please enter your password to request a verification email.');
+  }
+
+  return request(API_PATHS.resendVerification, {
+    method: 'POST',
+    body: {
+      email: cleanEmail,
+      password,
+    },
+  });
+}
+
+/**
+ * Submits a password recovery request via POST /api/auth/forgot-password.
+ * Backend always responds HTTP 202 with a generic message without revealing registration status.
+ */
+export async function forgotPassword(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  if (cleanEmail.length > 100) {
+    throw new Error('Email cannot exceed 100 characters.');
+  }
+
+  return request(API_PATHS.forgotPassword, {
+    method: 'POST',
+    body: { email: cleanEmail },
+  });
+}
+
+/**
+ * Validates new password rules (8..72 chars and <=72 UTF-8 bytes) and password match
+ * before calling POST /api/auth/reset-password.
+ */
+export function validateNewPassword(newPassword, confirmPassword) {
+  const pwd = String(newPassword || '');
+  const confirm = String(confirmPassword || '');
+
+  if (!pwd) throw new Error('New password is required.');
+  if (pwd.length < 8 || pwd.length > 72) {
+    throw new Error('Password must contain between 8 and 72 characters.');
+  }
+  if (utf8ByteLength(pwd) > MAX_BCRYPT_UTF8_BYTES) {
+    throw new Error('Password must not exceed 72 UTF-8 bytes.');
+  }
+  if (pwd !== confirm) {
+    throw new Error('Passwords do not match.');
+  }
+  return pwd;
+}
+
+/**
+ * Consumes a single-use password reset token and sets a new password via POST /api/auth/reset-password.
+ */
+export async function resetPassword(challengeId, token, newPassword, confirmPassword) {
+  const cleanChallengeId = String(challengeId || '').trim();
+  const cleanToken = String(token || '').trim();
+
+  if (!UUID_REGEX.test(cleanChallengeId) || !CHALLENGE_TOKEN_REGEX.test(cleanToken)) {
+    throw new Error('This password reset link is missing required details or has an invalid format.');
+  }
+
+  const validPassword = validateNewPassword(newPassword, confirmPassword);
+
+  return request(API_PATHS.resetPassword, {
+    method: 'POST',
+    body: {
+      challengeId: cleanChallengeId,
+      token: cleanToken,
+      newPassword: validPassword,
+    },
+  });
+}
+
+/**
+ * Revokes all active JWT sessions for the current manager account via POST /api/auth/logout.
+ */
+export async function logoutSession(token) {
+  if (!token) return null;
+  return request(API_PATHS.logout, {
+    token,
+    method: 'POST',
+  });
 }
 
 /**
@@ -271,6 +526,7 @@ export function moviePayload(form) {
 
 /**
  * Validates UpdateCinemaProfileRequest fields before sending PUT /api/cinema/profile.
+ * Email remains read-only on the Profile screen and is echoed back unchanged to match the DTO.
  */
 export function profilePayload(form) {
   const name = String(form.name || '').trim();
@@ -584,7 +840,7 @@ export function downloadCsv({ columns, rows, filename }) {
 export function toColomboIsoDate(value) {
   if (!value) return '';
   const raw = String(value).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^\d{4}-\d\d-\d\d$/.test(raw)) return raw;
   const hasZone = /([zZ]|[+-]\d\d:\d\d)$/.test(raw);
   const date = new Date(hasZone ? raw : `${raw}+05:30`);
   if (Number.isNaN(date.getTime())) return '';
@@ -603,7 +859,7 @@ export function toColomboIsoDate(value) {
 export function toColomboTimestampMs(value) {
   if (!value) return null;
   const raw = String(value).trim();
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw;
+  const normalized = /^\d{4}-\d\d-\d\d$/.test(raw) ? `${raw}T00:00:00` : raw;
   const hasZone = /([zZ]|[+-]\d\d:\d\d)$/.test(normalized);
   const ms = Date.parse(hasZone ? normalized : `${normalized}+05:30`);
   return Number.isNaN(ms) ? null : ms;

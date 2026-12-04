@@ -8,12 +8,30 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Date;
 
+/**
+ * Service responsible for generating and validating JWT Bearer tokens for Cinema Managers.
+ *
+ * <p>Called by {@link AuthService} only after Step 2 OTP verification succeeds, and by
+ * {@link com.cinemaapp.cinema.config.JwtAuthenticationFilter} on every protected HTTP request.
+ *
+ * <p>Security guarantees enforced during validation:
+ * <ul>
+ *   <li>Validates HS256 cryptographic signature and token expiration timestamp.</li>
+ *   <li>Requires {@code otp_verified=true} so legacy pre-OTP tokens are rejected.</li>
+ *   <li>Requires {@code ver} to match the database {@code cinema.auth_version} so password resets
+ *       and server-side logouts immediately revoke previously issued tokens.</li>
+ *   <li>Requires {@code cinema.email_verified=true} and confirms the account still exists.</li>
+ * </ul>
+ */
 @Service
 public class JwtService {
 
@@ -23,7 +41,23 @@ public class JwtService {
 
     private final CinemaRepository cinemaRepository;
 
+    private final Clock clock;
 
+    /**
+     * Backward-compatible constructor used in unit tests that do not supply a custom {@link Clock}.
+     */
+    public JwtService(
+            String base64Secret,
+            long expirationMs,
+            CinemaRepository cinemaRepository
+    ) {
+        this(base64Secret, expirationMs, cinemaRepository, Clock.systemUTC());
+    }
+
+    /**
+     * Primary Spring constructor injecting JWT signing configuration, repository, and shared {@link Clock}.
+     */
+    @Autowired
     public JwtService(
 
             @Value("${app.jwt.secret}")
@@ -32,7 +66,9 @@ public class JwtService {
             @Value("${app.jwt.expiration-ms}")
             long expirationMs,
 
-            CinemaRepository cinemaRepository
+            CinemaRepository cinemaRepository,
+
+            Clock clock
 
     ) {
 
@@ -52,6 +88,8 @@ public class JwtService {
         this.expirationMs = expirationMs;
 
         this.cinemaRepository = cinemaRepository;
+
+        this.clock = clock;
     }
 
 
@@ -59,15 +97,27 @@ public class JwtService {
     // GENERATE JWT
     // ========================================
 
+    /**
+     * Generates a signed JWT for an OTP-verified cinema manager account.
+     *
+     * <p>Includes {@code otp_verified=true} and {@code ver=authVersion} claims so
+     * {@link #extractCinemaId(String)} can reject legacy or revoked tokens.
+     *
+     * @param cinemaId    primary key of the authenticated {@link Cinema}
+     * @param authVersion current {@code cinema.auth_version} persisted in PostgreSQL
+     * @return compact signed JWT string
+     */
     public String generateToken(
             Long cinemaId,
             long authVersion
     ) {
 
-        Date issuedAt = new Date();
+        Instant now = clock.instant();
 
-        Date expiration = new Date(
-                issuedAt.getTime() + expirationMs
+        Date issuedAt = Date.from(now);
+
+        Date expiration = Date.from(
+                now.plusMillis(expirationMs)
         );
 
         return Jwts.builder()
@@ -75,6 +125,8 @@ public class JwtService {
                 .subject(String.valueOf(cinemaId))
 
                 .claim("ver", authVersion)
+
+                .claim("otp_verified", true)
 
                 .issuedAt(issuedAt)
 
@@ -90,11 +142,22 @@ public class JwtService {
     // VALIDATE JWT AND ACCOUNT STATE
     // ========================================
 
+    /**
+     * Validates a compact JWT and verifies that the underlying manager account is still eligible.
+     *
+     * @param token raw JWT string (without the {@code "Bearer "} prefix)
+     * @return authenticated {@code cinemaId} from the JWT subject
+     * @throws io.jsonwebtoken.JwtException if signature or expiration validation fails
+     * @throws IllegalArgumentException     if required security claims fail or the account is invalid/revoked
+     */
     public Long extractCinemaId(String token) {
 
+        // Verify signature and expiration against the configured application clock.
         Claims claims = Jwts.parser()
 
                 .verifyWith(signingKey)
+
+                .clock(() -> Date.from(clock.instant()))
 
                 .build()
 
@@ -107,7 +170,17 @@ public class JwtService {
                 Long.parseLong(claims.getSubject());
 
 
-        // Reject legacy tokens without auth version.
+        // Reject tokens issued before login OTP verification existed or without otp_verified=true.
+
+        if (!Boolean.TRUE.equals(claims.get("otp_verified"))) {
+
+            throw new IllegalArgumentException(
+                    "JWT OTP verification claim missing"
+            );
+        }
+
+
+        // Reject legacy tokens without an integer auth version claim.
 
         Object version = claims.get("ver");
 
@@ -123,7 +196,7 @@ public class JwtService {
                 ((Number) version).longValue();
 
 
-        // Read the current account state.
+        // Read the current account state from PostgreSQL so revocations take effect immediately.
 
         Cinema cinema = cinemaRepository
 
@@ -136,7 +209,7 @@ public class JwtService {
                 );
 
 
-        // Reject unverified accounts.
+        // Reject accounts whose email address is not verified.
 
         if (!cinema.isEmailVerified()) {
 
@@ -146,7 +219,7 @@ public class JwtService {
         }
 
 
-        // Reject revoked tokens.
+        // Reject tokens revoked by a password reset or server-side logout (authVersion changed).
 
         if (cinema.getAuthVersion() != tokenVersion) {
 
