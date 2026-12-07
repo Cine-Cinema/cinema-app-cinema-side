@@ -33,6 +33,14 @@ public class AuthRateLimiter {
     private final AuthAuditLogger auditLogger;
 
     private final FixedWindowRateLimiter<String>
+            refreshIpLimiter =
+
+            new FixedWindowRateLimiter<>(
+                    60,
+                    FIFTEEN_MINUTES
+            );
+
+    private final FixedWindowRateLimiter<String>
             forgotPasswordEmailLimiter =
             new FixedWindowRateLimiter<>(
                     3,
@@ -260,6 +268,27 @@ public class AuthRateLimiter {
         )) {
             auditLogger.rateLimitExceeded("VERIFY_EMAIL", "IP");
             throw tooManyRequests("Too many email verification requests");
+        }
+    }
+
+    public void checkRefresh(String ipAddress) {
+
+        boolean allowed =
+                refreshIpLimiter.tryAcquire(
+                        ipAddress,
+                        clock.millis()
+                );
+
+        if (!allowed) {
+
+            auditLogger.rateLimitExceeded(
+                    "REFRESH",
+                    "IP"
+            );
+
+            throw tooManyRequests(
+                    "Too many refresh requests. Please try again later."
+            );
         }
     }
 

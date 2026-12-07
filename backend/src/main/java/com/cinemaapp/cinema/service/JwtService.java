@@ -153,17 +153,7 @@ public class JwtService {
     public Long extractCinemaId(String token) {
 
         // Verify signature and expiration against the configured application clock.
-        Claims claims = Jwts.parser()
-
-                .verifyWith(signingKey)
-
-                .clock(() -> Date.from(clock.instant()))
-
-                .build()
-
-                .parseSignedClaims(token)
-
-                .getPayload();
+        Claims claims = readSignedClaims(token);
 
 
         Long cinemaId =
@@ -229,5 +219,20 @@ public class JwtService {
         }
 
         return cinemaId;
+    }
+
+    public Claims readSignedClaims(String token) {
+
+        return Jwts.parser()
+
+                .verifyWith(signingKey)
+
+                .clock(() -> Date.from(clock.instant()))
+
+                .build()
+
+                .parseSignedClaims(token)
+
+                .getPayload();
     }
 }

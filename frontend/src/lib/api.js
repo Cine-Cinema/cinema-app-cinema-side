@@ -62,6 +62,7 @@ export const API_PATHS = Object.freeze({
   logout: '/api/auth/logout',
   movies: '/api/movies',
   chatbotMessage: '/api/chatbot/message',
+  refresh: '/api/auth/refresh',
   movieArchive: (id) => `/api/movies/${encodeURIComponent(id)}/archive`,
   moviePurge: (id) => `/api/movies/${encodeURIComponent(id)}/purge`,
   showtimes: '/api/showtimes',
@@ -176,7 +177,7 @@ function extractErrorDetails(result, status) {
  * Executes an authenticated or public REST request against the Cinema backend.
  * Supports JSON payloads, multipart FormData uploads, and empty 204 responses.
  */
-export async function request(path, { token, method = 'GET', body, headers: custom = {}, signal } = {}) {
+async function rawRequest(path, { token, method = 'GET', body, headers: custom = {}, signal } = {}) {
   if (!path) {
     throw new ApiError('Requested service endpoint is unavailable.');
   }
@@ -197,6 +198,7 @@ export async function request(path, { token, method = 'GET', body, headers: cust
       method,
       headers,
       signal,
+      credentials: 'same-origin',
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch (error) {
@@ -499,10 +501,20 @@ export async function resetPassword(challengeId, token, newPassword, confirmPass
  * Revokes all active JWT sessions for the current manager account via POST /api/auth/logout.
  */
 export async function logoutSession(token) {
+
+  if (refreshPromise) {
+
+    await refreshPromise;
+  }
+
   if (!token) return null;
+
   return request(API_PATHS.logout, {
+
     token,
+
     method: 'POST',
+
   });
 }
 
@@ -942,4 +954,89 @@ export function normalizeArchivedReservation(record) {
     cancelledAt: record.cancelledAt ?? null,
     archivedAt: record.archivedAt ?? null,
   };
+
+let currentAccessToken = '';
+
+let refreshPromise = null;
+
+let sessionGeneration = 0;
+
+
+export function setSessionToken(token) {
+
+  sessionGeneration++;
+
+  currentAccessToken = token;
+}
+
+
+export function clearSessionToken() {
+
+  sessionGeneration++;
+
+  currentAccessToken = '';
+}
+
+export async function refreshAccessToken() {
+
+  if (refreshPromise) {
+
+    return refreshPromise;
+  }
+
+  const generation = sessionGeneration;
+
+  const executeRefresh = async () => {
+
+    if (generation !== sessionGeneration) {
+      throw new ApiError('Session changed.');
+    }
+
+    const data = await rawRequest(API_PATHS.refresh, {
+
+      method: 'POST',
+
+      headers: {
+        'X-Cine-Refresh': '1',
+      },
+
+    });
+
+    if (generation !== sessionGeneration) {
+      throw new ApiError('Session changed.');
+    }
+
+    if (!isValidStoredJwtPayload(data?.accessToken)) {
+
+      throw new ApiError(
+        'Invalid refresh response.',
+        401
+      );
+    }
+
+    currentAccessToken = data.accessToken;
+
+    return currentAccessToken;
+  };
+
+  refreshPromise = (
+
+    navigator.locks
+
+      ? navigator.locks.request(
+          'cine-refresh-token',
+          executeRefresh
+        )
+
+      : executeRefresh()
+
+  ).finally(() => {
+
+    refreshPromise = null;
+  });
+
+  return refreshPromise;
+}
+
+
 }

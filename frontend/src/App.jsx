@@ -29,31 +29,12 @@ import ResendVerification from './pages/ResendVerification';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import {
-  API_PATHS, ApiError, getList, isValidStoredJwtPayload, logoutSession,
+  API_PATHS, ApiError, getList, refreshAccessToken, setSessionToken, clearSessionToken, logoutSession,
   request, normalizeShowtime, normalizeReservation, normalizeArchivedReservation,
   moviePayload, showtimePayload, pricePayload, profilePayload,
   validatePosterFile, mergeSeatAvailability,
 } from './lib/api';
 
-function readStoredToken() {
-  if (typeof globalThis.sessionStorage === 'undefined') return '';
-  const stored = globalThis.sessionStorage.getItem('cine_token') || '';
-  if (!stored) return '';
-  if (!isValidStoredJwtPayload(stored)) {
-    globalThis.sessionStorage.removeItem('cine_token');
-    return '';
-  }
-  return stored;
-}
-
-function writeStoredToken(value) {
-  if (typeof globalThis.sessionStorage === 'undefined') return;
-  if (value) {
-    globalThis.sessionStorage.setItem('cine_token', value);
-  } else {
-    globalThis.sessionStorage.removeItem('cine_token');
-  }
-}
 
 const PUBLIC_ENTRY_PAGES = new Set(['/login', '/register']);
 const RECOVERY_AND_VERIFICATION_PAGES = new Set([
@@ -81,7 +62,8 @@ export function resolveRouteRedirect(isAuthenticated, pathname) {
 }
 
 export function Workspace() {
-  const [token, setToken] = useState(() => readStoredToken());
+  const [token, setToken] = useState('');
+  const [sessionReady, setSessionReady] = useState(false);
   const isAuthenticated = Boolean(token);
 
   const [movies, setMovies] = useState([]);
@@ -111,6 +93,64 @@ export function Workspace() {
   }, []);
 
   useEffect(() => {
+
+  let cancelled = false;
+
+  // Remove tokens saved by the old implementation.
+
+  sessionStorage.removeItem('cine_token');
+
+  async function restoreSession() {
+
+    try {
+
+      const restoredToken =
+        await refreshAccessToken();
+
+      if (!cancelled) {
+
+        setHasLoaded(false);
+        setHasLoadedArchive(false);
+        setToken(restoredToken);
+      }
+
+    } catch (error) {
+
+      if (!cancelled) {
+
+        setToken('');
+
+        if (
+          !(error instanceof ApiError) ||
+          error.status !== 401
+        ) {
+
+          notice(
+            'Unable to restore your session.',
+            'error'
+          );
+        }
+      }
+
+    } finally {
+
+      if (!cancelled) {
+
+        setSessionReady(true);
+      }
+    }
+  }
+
+  restoreSession();
+
+  return () => {
+
+    cancelled = true;
+  };
+
+}, [notice]);
+
+  useEffect(() => {
     setQuery('');
   }, [pathname]);
 
@@ -121,7 +161,7 @@ export function Workspace() {
   }, [toast]);
 
   const disconnect = useCallback((message, type = 'info') => {
-    writeStoredToken('');
+    clearSessionToken();
     setToken('');
     setMovies([]);
     setShowtimes([]);
@@ -348,7 +388,7 @@ const sendChatMessage = useCallback(
   }, [token, reload]);
 
   function connect(newToken) {
-    writeStoredToken(newToken);
+    setSessionToken(newToken);
     setMovies([]);
     setShowtimes([]);
     setReservations([]);
@@ -584,6 +624,19 @@ const sendChatMessage = useCallback(
       setPayingReservationId(null);
     }
   }
+
+  if (!sessionReady) {
+
+  return (
+
+    <div className="min-h-screen flex items-center justify-center">
+
+      <p>Restoring your session...</p>
+
+    </div>
+
+  );
+}
 
   return (
     <>
