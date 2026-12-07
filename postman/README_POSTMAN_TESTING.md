@@ -1,150 +1,324 @@
 # 🎬 Cine Cinema — Postman API Testing Guide
 
-> **Complete guide for importing, configuring, and running every REST API test in the Cine Cinema (Cinema-Side) backend.**
+> **Beginner-friendly, security-focused guide for importing, configuring, migrating, and testing the Cine Cinema (Cinema-Side) backend in Postman.**
 >
-> **Project Stack:** Java 21 · Spring Boot 4.1.2 · Gradle · PostgreSQL 18 (Docker) · Apache Kafka · gRPC (`port 9090`) · n8n (`port 5678`)
-> **Backend URL:** `http://localhost:8082` · **Total Collection Requests:** **232** across **16 folders** (`00` – `15`)
-> **Kafka & gRPC Specs:** `postman/Cine_Cinema_Kafka.asyncapi.yaml` & `postman/catalog.proto`
-> **Verification Notice:** Synchronized directly from local Java source code (`NOT LIVE VERIFIED` against a live Postman Runner execution; backend unit/MVC tests verified offline).
+> **Stack:** Java 21 · Spring Boot 4.1.2 · Spring Security + JJWT · PostgreSQL 18 (Docker) · Apache Kafka (`9092`) · gRPC (`9090`) · n8n (`5678`) · React/Vite (`5173`)
+> **Backend URL:** `http://localhost:8082` · **Collection Requests:** **279** across **17 folders** (`00` – `16`) · **Environment Variables:** **84**
+> **Verification Status:** Collection & environment validated statically offline against local source code (`NOT LIVE VERIFIED` inside Postman Runner).
 
 ---
 
 ## Table of Contents
 
-1. [A. How to Import & Update Without Duplicates](#a-how-to-import--update-without-duplicates)
-2. [B. How to Start the Cinema Backend](#b-how-to-start-the-cinema-backend)
-3. [C. Authentication & Email Manual Copy Steps (Important)](#c-authentication--email-manual-copy-steps-important)
-4. [D. Folder Structure (00 – 15)](#d-folder-structure-00--15)
-5. [E. Separating Safe Smoke Tests from Destructive & Manual Tests](#e-separating-safe-smoke-tests-from-destructive--manual-tests)
-6. [F. Troubleshooting](#f-troubleshooting)
-7. [G. Test Image Setup for Poster Testing](#g-test-image-setup-for-poster-testing)
+1. [1. Importing Collection & Environment Without Duplicates](#1-importing-collection--environment-without-duplicates)
+2. [2. Configuring Environment Variables Safely](#2-configuring-environment-variables-safely)
+3. [3. Starting PostgreSQL, Kafka, n8n, and Spring Boot](#3-starting-postgresql-kafka-n8n-and-spring-boot)
+4. [4. Executing the V4 Refresh Session Database Migration](#4-executing-the-v4-refresh-session-database-migration)
+5. [5. Completing Two-Step Password + OTP Login](#5-completing-two-step-password--otp-login)
+6. [6. Viewing & Understanding Postman's Cookie Jar](#6-viewing--understanding-postmans-cookie-jar)
+7. [7. Sending Refresh Requests & Verifying Claims](#7-sending-refresh-requests--verifying-claims)
+8. [8. Testing Access Token & Refresh Token Expiration](#8-testing-access-token--refresh-token-expiration)
+9. [9. Testing Refresh Token Rotation](#9-testing-refresh-token-rotation)
+10. [10. Testing Replay Detection (Account-Wide Revocation)](#10-testing-replay-detection-account-wide-revocation)
+11. [11. Testing Logout & Revocation](#11-testing-logout--revocation)
+12. [12. Testing Password Reset Revocation](#12-testing-password-reset-revocation)
+13. [13. Clearing Cookies, Opt-In Flags & Secrets Safely](#13-clearing-cookies-opt-in-flags--secrets-safely)
+14. [14. Safe Execution Matrix & Opt-In Guards](#14-safe-execution-matrix--opt-in-guards)
+15. [15. Troubleshooting Refresh JWT & Auth Issues](#15-troubleshooting-refresh-jwt--auth-issues)
+16. [16. Test Image Setup for Poster Testing](#16-test-image-setup-for-poster-testing)
 
 ---
 
-## A. How to Import & Update Without Duplicates
+## 1. Importing Collection & Environment Without Duplicates
 
-### Prerequisites
-
-| Component | Details |
-|---|---|
-| **Postman Desktop** | v11+ recommended (HTTP + Kafka AsyncAPI + gRPC support) |
-| **PostgreSQL (Docker)** | `docker compose up -d` (`cine-cinema-postgres`, port `5432`) |
-| **Kafka (Docker)** | `docker compose -f compose.kafka.yml up -d` (`cine-kafka`, port `9092`) |
-| **n8n (Port 5678)** | Required for Gmail authentication emails (`VERIFY_EMAIL`, `RESET_PASSWORD`, `LOGIN_OTP`) and Chatbot (`13`) |
-| **Test Images** | `test_image/test.jpeg` and `test_image/test2.jpeg` |
+### Recommended Postman Version
+- **Postman Desktop v11+** (or v10.22+ minimum for `pm.execution.skipRequest()` opt-in skipping in Collection Runner; older Postman versions require manually unchecking `[SESSION-REVOKING - MANUAL]`, `[PASSWORD-CHANGING - MANUAL]`, `[MANUAL BURST TEST]`, and `[DESTRUCTIVE]` items before clicking **Run**).
 
 ### Files to Import
+- [`postman/Cine_Cinema_Complete_API_Tests.postman_collection.json`](./Cine_Cinema_Complete_API_Tests.postman_collection.json) *(279 requests / 17 top-level folders)*
+- [`postman/Cine_Cinema_Local.postman_environment.json`](./Cine_Cinema_Local.postman_environment.json) *(84 environment variables, zero exported secrets)*
+- Optional non-REST specs (unchanged): [`Cine_Cinema_Kafka.asyncapi.yaml`](./Cine_Cinema_Kafka.asyncapi.yaml) & [`catalog.proto`](./catalog.proto)
 
-- `postman/Cine_Cinema_Complete_API_Tests.postman_collection.json` *(HTTP REST collection: 232 requests / 16 folders)*
-- `postman/Cine_Cinema_Local.postman_environment.json` *(67 environment variables, zero hardcoded secrets)*
-- `postman/Cine_Cinema_Kafka.asyncapi.yaml` *(AsyncAPI 2.6.0 spec -> Specs -> Generate Collection)*
-- `postman/catalog.proto` *(Protobuf schema for Postman gRPC `CatalogService/ListShowtimes` on `{{grpcTarget}}`)*
-
-### Step-by-Step Import (Replace, Do Not Duplicate)
-
-1. Open Postman Desktop and click **Import** (`Ctrl+O`).
-2. Import both `Cine_Cinema_Complete_API_Tests.postman_collection.json` and `Cine_Cinema_Local.postman_environment.json`.
-3. If Postman warns about existing IDs (`cine-cinema-api-tests-collection` / `a1b2c3d4-e5f6-7890-abcd-ef1234567890`), choose **Replace** (never *Import as Copy*).
-4. Select **Cine Cinema - Local Development** in the top-right environment dropdown.
-5. In **Current Value only** (never commit secrets), configure:
-   - `managerEmail` and `managerPassword` (an existing verified manager account, or register a new one first)
-   - `enrollmentKey` (matches `AUTH_MANAGER_ENROLLMENT_KEY` in `.env` — 64 hex chars)
-   - `dailyReportApiKey` (matches `CINE_REPORT_API_KEY` in `.env`)
-   - `authEmailWebhookSecret` (matches `N8N_AUTH_EMAIL_WEBHOOK_SECRET` in `.env`)
-   - Leave `accessToken`, `oldAccessToken`, `challengeId`, `otp`, `verificationToken`, and `resetToken` empty initially.
+### Replace In Place (Never Duplicate)
+1. Open Postman Desktop -> **Import** (`Ctrl+O`).
+2. Select both `Cine_Cinema_Complete_API_Tests.postman_collection.json` and `Cine_Cinema_Local.postman_environment.json`.
+3. When Postman detects matching IDs (`cine-cinema-api-tests-collection` / `a1b2c3d4-e5f6-7890-abcd-ef1234567890`), click **Replace** (NEVER **Import as Copy**).
+4. In the top-right environment selector, choose **Cine Cinema - Local Development**.
 
 ---
 
-## B. How to Start the Cinema Backend
+## 2. Configuring Environment Variables Safely
 
-Run Gradle commands inside `cinema-app-cinema-side/backend/`:
+> **Golden Security Rule:** Populate secrets in Postman's **Current Value** column ONLY — leave **Initial Value** empty so exporting or syncing never leaks credentials.
 
-| Mode | Command | Endpoints Available |
+Configure before testing:
+
+| Variable | Type | Purpose / Source |
 |---|---|---|
-| **Standard Mode** | `./gradlew bootRun` | All production REST endpoints (`00`–`10`, `11` manager REST, `12`, `13`, `14`) + gRPC `:9090`. Dev endpoints (`/api/dev/*`) return `404`. |
-| **Dev Mode (Full Collection)** | `./gradlew bootRun --args='--spring.profiles.active=dev'` | Unlocks `/api/dev/reservations*` and `/api/dev/catalog*` tests inside Folder `11`. |
-| **Dev + Kafka Consumer** | `./gradlew bootRun --args='--spring.profiles.active=dev --app.kafka.reservation.consumer-enabled=true --app.kafka.reservation.kafka-cancellation-enabled=true'` | Also activates `ReservationKafkaConsumer` (`CREATE` & `CANCEL`) on `reservation.requests`. |
+| `baseUrl` | `default` | `http://localhost:8082` (keep `localhost` consistent; see Section 6) |
+| `managerEmail` / `managerPassword` | `default` / `secret` | Verified manager account credentials (**Current Value only**) |
+| `enrollmentKey` | `secret` | Matches `AUTH_MANAGER_ENROLLMENT_KEY` in `.env` (for Folder `01` registration) |
+| `dailyReportApiKey` | `secret` | Matches `CINE_REPORT_API_KEY` in `.env` (for Folder `14`) |
+| `authEmailWebhookSecret` | `secret` | Matches `N8N_AUTH_EMAIL_WEBHOOK_SECRET` in `.env` (for Folder `15`) |
+| `expectedAccessTokenLifetimeMs` | `default` | Default `"900000"` (`app.jwt.expiration-ms`) |
+| `expectedRefreshTokenLifetimeMs` | `default` | Default `"604800000"` (`app.jwt.refresh-expiration-ms`) |
+| `refreshHeaderValue` | `default` | Default `"1"` (`X-Cine-Refresh: 1`) |
+| `expectedSecureCookie` | `default` | Default `"false"`. **Must match backend `.env`!** See warning below. |
+| `allowSessionRevocationTests` | `default` | `"false"` (set `"true"` only when running Folder `16 -> D`, `16 -> E03..E08`, or `05 -> Logout`) |
+| `allowPasswordChangingTests` | `default` | `"false"` (set `"true"` only when running Folder `04` or `16 -> F` password resets) |
+| `allowRateLimitTests` | `default` | `"false"` (set `"true"` only when running `429` burst tests) |
+| `allowDestructiveTests` | `default` | `"false"` (set `"true"` only when purging/deleting test movies/showtimes) |
+
+> **Important Note About `expectedSecureCookie` (`AUTH_REFRESH_COOKIE_SECURE`):**
+> [`application.properties`](../backend/src/main/resources/application.properties) defaults to `app.auth.refresh-cookie-secure=${AUTH_REFRESH_COOKIE_SECURE:true}`. For local plain HTTP (`http://localhost:8082`) Postman testing, ensure your `.env` sets `AUTH_REFRESH_COOKIE_SECURE=false` (matching `expectedSecureCookie = false`), OR set `expectedSecureCookie = true` if intentionally testing HTTPS/`Secure` cookie emission.
 
 ---
 
-## C. Authentication & Email Manual Copy Steps (Important)
+## 3. Starting PostgreSQL, Kafka, n8n, and Spring Boot
 
-Spring Boot sends verification links, password reset links, and 6-digit login OTPs to **Gmail through n8n**. Postman cannot read your Gmail inbox automatically unless you configure a test email inbox API — so **never pretend email-dependent flows are fully automated**:
+Run services from the project root (`~/Desktop/Cine Cinema/cinema-app-cinema-side`):
 
-1. **Registration (`01 - Manager Registration`):**
-   - `Register Manager - Valid` sends `X-Cine-Enrollment-Key: {{enrollmentKey}}`.
-   - It creates a fresh unverified account (`email_verified = false`) and returns HTTP `201` (or `503` if saved while n8n is offline — in that case, use `Resend Verification` in Folder `02`, never re-register).
-   - No JWT is issued on registration.
-2. **Email Verification (`02 - Email Verification`):**
-   - Open your Gmail inbox and inspect the verification link:
-     `http://localhost:5173/verify-email#challengeId=<UUID>&token=<43_CHAR_TOKEN>`
-   - Copy `<UUID>` into `{{challengeId}}` and `<43_CHAR_TOKEN>` into `{{verificationToken}}` (**Current Value**).
-   - Run `Verify Email - Valid Token`.
-3. **Two-Step Login (`03 - Login and OTP Authentication`):**
-   - Run `Step 1 - Login Correct Credentials`. Postman automatically asserts that **no JWT is present** and saves `{{challengeId}}`.
-   - Open Gmail, copy the 6-digit numeric OTP (preserving any leading zero like `048291`) into `{{otp}}` (**Current Value**).
-   - Run `Step 2 - Verify OTP (Issues JWT)`. Postman verifies `accessToken` is present and stores `{{accessToken}}`.
-4. **Forgot & Reset Password (`04 - Forgot and Reset Password`):**
-   - Run `Forgot Password - Registered Email` (`202 Accepted`).
-   - Open Gmail, inspect `/reset-password#challengeId=<UUID>&token=<43_CHAR_TOKEN>`, copy into `{{challengeId}}` and `{{resetToken}}`, and set `{{newPassword}}`.
-   - Run `Reset Password - Valid Token`. All previous JWTs (`{{oldAccessToken}}`) become invalid immediately because `cinema.auth_version` increments.
-5. **Logout (`05 - JWT and Session Security`):**
-   - `POST /api/auth/logout` with `Bearer {{accessToken}}` increments `cinema.auth_version`, revoking **all active JWT sessions** for that manager account.
-
----
-
-## D. Folder Structure (00 – 15)
-
-| Folder | Coverage |
-|---|---|
-| **00 - Health and Connectivity** | `GET /api/hello` reachability probe (`404` expected unless added) |
-| **01 - Manager Registration** | `POST /api/auth/register`, `X-Cine-Enrollment-Key`, 403/409/400 & 72-byte BCrypt validation |
-| **02 - Email Verification** | `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, invalid/expired/reused/rate-limit tests |
-| **03 - Login and OTP Authentication** | 2-step `POST /api/auth/login` (challenge only, no JWT) & `POST /api/auth/verify-otp` (issues JWT), unverified 403, wrong/malformed/expired/reused/replacement OTP, 429 |
-| **04 - Forgot and Reset Password** | `POST /api/auth/forgot-password` (202 enumeration-safe), `POST /api/auth/reset-password`, old vs new password login |
-| **05 - JWT and Session Security** | Missing/invalid/expired/legacy/revoked JWTs, `POST /api/auth/logout`, HTTP/JSON security checks |
-| **06 - Cinema Profile** | `GET / PUT /api/cinema/profile`, rejects direct email change (`400`) |
-| **07 - Movies** | CRUD, archive/restore (`PATCH /archive`), safe purge (`POST /purge`), filters, auth & validation |
-| **08 - Movie Posters** | `POST / PUT / DELETE / GET /api/movies/{id}/poster` |
-| **09 - Showtimes** | CRUD, filters, lifecycle fields, `PATCH /status`, `PATCH /price`, overlap & archived-movie checks, delete |
-| **10 - Seat Availability** | `GET /api/showtimes/{id}/seats` |
-| **11 - Reservations** | Manager list/filter/details/`PUT /paid`/`POST /cancel` + `DEV ONLY` `/api/dev/reservations*` & `/api/dev/catalog*` |
-| **12 - Archived Records and History** | `GET /api/reservations/archive` & `GET /api/movies?archived=true` |
-| **13 - AI Chatbot** | `POST /api/chatbot/message`, validation (`1..300`, `<=8` turns), rate limit (`10/60s`) |
-| **14 - Daily Report Automation** | `GET /api/automation/daily-report` with `X-Cine-Report-Key` (`{{dailyReportApiKey}}`) |
-| **15 - n8n Authentication Webhook Testing** | Direct manual webhook calls (`VERIFY_EMAIL`, `RESET_PASSWORD`, `LOGIN_OTP`) to `{{n8nBaseUrl}}/webhook/cine-auth-email` |
+1. **PostgreSQL 18 (Docker container `cine-cinema-postgres`, port `5432`):**
+   ```bash
+   docker compose up -d
+   ```
+2. **Apache Kafka (Docker container `cine-kafka`, port `9092`):**
+   ```bash
+   docker compose -f compose.kafka.yml up -d
+   ```
+3. **n8n (port `5678`):** Ensure your local n8n instance and Gmail OAuth credentials are active for OTP/verification/reset emails and Chatbot tests.
+4. **Spring Boot Backend (from `backend/`, port `8082`):**
+   - Standard mode:
+     ```bash
+     ./gradlew bootRun
+     ```
+   - Dev mode (required only for `/api/dev/*` items inside Folder `11`):
+     ```bash
+     ./gradlew bootRun --args='--spring.profiles.active=dev'
+     ```
 
 ---
 
-## E. Separating Safe Smoke Tests from Destructive & Manual Tests
+## 4. Executing the V4 Refresh Session Database Migration
 
-Do **not** blindly click "Run All" across all 232 requests without filtering! Separate:
-- **Normal Smoke Run (after obtaining `{{accessToken}}` via Step 1 + Step 2):** Folders `00`, `06`, `07` (excluding `[DESTRUCTIVE]` purge/delete if preserving sample data), `08` (with poster files attached), `09` (excluding `[DESTRUCTIVE]`), `10`, `12`, `14`.
-- **Manual Email-Token Requests:** Marked `[MANUAL EMAIL VALUES]` / `[MANUAL OTP FROM GMAIL]` / `[MANUAL EXPIRY TEST]` in Folders `02`, `03`, `04`, `15`.
-- **Password-Changing & Session-Revoking Requests:** Marked `[PASSWORD-CHANGING]` (Folder `04`) and `[SESSION-REVOKING - MANUAL]` (`Logout` in Folder `05`) — these invalidate `{{accessToken}}` or change `{{managerPassword}}`.
-- **Rate-Limit Burst Tests:** Marked `[MANUAL BURST TEST]` / `[MANUAL ONLY]` (`02`, `03`, `13`) — intentionally trigger `429` limits and block subsequent requests for 1–15 minutes!
-- **Destructive Cleanups:** Marked `[DESTRUCTIVE]` (`Purge Archived Movie`, `Delete Movie`, `Delete Eligible Completed Showtime`).
+> **Why this is mandatory:** [`application.properties`](../backend/src/main/resources/application.properties) sets `spring.jpa.hibernate.ddl-auto=none` and `spring.sql.init.mode=never`. Adding [`V4__refresh_token_sessions.sql`](../backend/src/main/resources/db/migration/V4__refresh_token_sessions.sql) to the codebase does **not** automatically apply it to PostgreSQL (`cine-cinema-postgres`), and [`schema.sql`](../backend/src/main/resources/schema.sql) does not yet include `refresh_token_session`.
+
+Run the migration once before testing OTP login or refresh endpoints (adjust `-U` / `-d` only if your `.env` overrides `POSTGRES_USER=cinema_user` / `POSTGRES_DB=cinema_db`):
+
+```bash
+docker exec -i cine-cinema-postgres \
+psql -v ON_ERROR_STOP=1 -U cinema_user -d cinema_db \
+< backend/src/main/resources/db/migration/V4__refresh_token_sessions.sql
+```
+
+### Safe Read-Only Database Verification Queries
+
+Verify the table exists and inspect active session metadata **without ever printing secrets or modifying rows**:
+
+```sql
+SELECT
+    id,
+    cinema_id,
+    auth_version,
+    created_at,
+    expires_at
+FROM refresh_token_session;
+```
+
+Also inspect account `auth_version` (incremented on logout, password reset, and replay detection):
+
+```sql
+SELECT
+    id,
+    email,
+    email_verified,
+    auth_version
+FROM cinema;
+```
+
+*(Never `INSERT`, `UPDATE`, or `DELETE` PostgreSQL rows directly during normal testing.)*
 
 ---
 
-## F. Troubleshooting
+## 5. Completing Two-Step Password + OTP Login
 
-| HTTP Status | Typical Cause | Resolution |
+1. Open **Folder `03 - Login and OTP Authentication`**.
+2. Run **`Step 1 - Login Correct Credentials (Returns OTP Challenge, No JWT)`**:
+   - Sends `POST /api/auth/login` with `{{managerEmail}}` and `{{managerPassword}}`.
+   - Saves `{{challengeId}}`, verifies `status === "OTP_REQUIRED"`, and confirms **no** `accessToken`, `refreshToken`, or `cine_refresh_token` cookie was issued.
+3. Open Gmail, find the 6-digit OTP email (preserve any leading zero like `048291`), and paste it into `{{otp}}` (**Current Value only**).
+4. Run **`Step 2 - Verify OTP (Issues JWT) [MANUAL OTP FROM GMAIL]`**:
+   - Sends `POST /api/auth/verify-otp`.
+   - Verifies HTTP `200`, `Cache-Control: no-store`, Bearer `accessToken` structure & claims (`sub`, `ver`, `otp_verified=true`, `iat`, `exp`), **no** refresh token in JSON, and `Set-Cookie: cine_refresh_token` (`HttpOnly`, `SameSite=Strict`, `Path=/api/auth`, positive `Max-Age`, `Secure` flag per `expectedSecureCookie`).
+   - Saves `{{accessToken}}` and non-secret metadata (`{{refreshSessionId}}`, `{{refreshJwtId}}`, `{{refreshExpiresAt}}`), while letting **Postman's Cookie Jar** hold the `cine_refresh_token` cookie automatically.
+   - *(Note: Client-side Base64URL decoding in test scripts inspects claims only; it does not cryptographically verify HMAC signatures.)*
+
+---
+
+## 6. Viewing & Understanding Postman's Cookie Jar
+
+1. In Postman Desktop, click **Cookies** (top-right below **Send**).
+2. Inspect domain **`localhost`**:
+   - You will see `cine_refresh_token` stored with `Path=/api/auth`, `HttpOnly`, and expiry matching `Max-Age`.
+3. **Important Cookie Rules:**
+   - **Postman's Cookie Jar and your browser (Chrome/Firefox) cookie store are completely separate.** Logging in on `http://localhost:5173` in Chrome does NOT populate Postman's Cookie Jar, and logging out in Postman does not automatically delete Chrome's cookie file (though incrementing `auth_version` on the server invalidates Chrome's tokens on next API/refresh call!).
+   - **`localhost` and `127.0.0.1` or `10.20.11.179` are distinct cookie hosts.** Keep `{{baseUrl}}` consistently set to `http://localhost:8082`.
+   - Requests inside Folder `16 -> B`, `D02..D07`, `F02`/`F06`, and `G01` set `protocolProfileBehavior.disableCookies = true` so your valid Cookie Jar session never leaks into negative tests and never triggers duplicate `Cookie` headers.
+
+---
+
+## 7. Sending Refresh Requests & Verifying Claims
+
+1. Open **`16 - Refresh JWT and Session Lifecycle -> A. Successful Refresh and Rotation`**.
+2. Run **`RFR-A01: Refresh Session - Valid Cookie Without Authorization Header (200)`**:
+   - Uses **No Auth** (NO `Authorization: Bearer` header!) + `X-Cine-Refresh: {{refreshHeaderValue}}` (`1`) + automatic Cookie Jar `cine_refresh_token`.
+   - Verifies `200 OK`, new `accessToken`, `Cache-Control: no-store`, and updated `Set-Cookie: cine_refresh_token`.
+3. Run **`RFR-A02`** (`GET /api/cinema/profile`) and **`RFR-A03`** (`GET /api/movies`) to verify the refreshed access JWT accesses protected endpoints immediately.
+
+---
+
+## 8. Testing Access Token & Refresh Token Expiration
+
+> Do **NOT** permanently edit backend configuration and do **NOT** generate fabricated expired signatures.
+
+### Access Token Expiration (`RFR-C01` .. `RFR-C03`)
+1. Temporarily run backend with a 30-second access token TTL:
+   ```bash
+   ./gradlew bootRun --args='--app.jwt.expiration-ms=30000'
+   ```
+2. Complete Step 1 + Step 2 OTP login (`03`).
+3. Wait **> 30 seconds**.
+4. Run **`RFR-C01`** -> expects `401 Invalid or expired JWT`.
+5. Immediately run **`RFR-C02`** (`POST /api/auth/refresh`) -> succeeds `200 OK` and saves a new `{{accessToken}}`.
+6. Run **`RFR-C03`** (`GET /api/cinema/profile`) -> succeeds `200 OK`.
+
+### Refresh Token & DB Session Expiration (`RFR-C04` .. `RFR-C06`)
+1. Temporarily run backend with a 30-second refresh TTL:
+   ```bash
+   ./gradlew bootRun --args='--app.jwt.refresh-expiration-ms=30000'
+   ```
+2. Complete Step 1 + Step 2 OTP login (`03`), inspect the `Set-Cookie` response header (`cine_refresh_token=...`), and temporarily paste that raw test value into `{{expiredRefreshToken}}` (**Current Value only**).
+3. Wait **> 30 seconds** until both the JWT `exp` claim and `refresh_token_session.expires_at` pass (verify via the read-only `SELECT` query in Section 4).
+4. Run **`RFR-C04`**, **`RFR-C05`**, and **`RFR-C06`** -> all return `401 Invalid or expired refresh session` with no tokens/cookies issued.
+5. **Restore normal backend configuration defaults immediately afterward (`app.jwt.expiration-ms=900000`, `app.jwt.refresh-expiration-ms=604800000`), restart Spring Boot, and clear `{{expiredRefreshToken}}`.**
+
+---
+
+## 9. Testing Refresh Token Rotation
+
+Run **`RFR-A01`** then **`RFR-A04`**:
+- `RFR-A04` sends the rotated `cine_refresh_token` stored by `RFR-A01` in Postman's Cookie Jar and asserts:
+  1. New refresh cookie SHA-256 digest differs from `RFR-A01` (every refresh rotates the token).
+  2. Refresh claim **`jti` changed**.
+  3. Refresh claim **`sid` remained identical** (same session row updated in PostgreSQL).
+  4. Refresh claim **`exp` remained identical** to original session expiration (**fixed lifetime — never extended indefinitely**).
+  5. Account `sub` and `ver` match.
+  - *(Note: Two `accessToken` strings issued within the same second can legitimately be identical because `JwtService` does not include `jti` on access tokens.)*
+
+---
+
+## 10. Testing Replay Detection (Account-Wide Revocation)
+
+> **Warning (`[SESSION-REVOKING - MANUAL]`):** Replaying an old refresh token **revokes every active session** for that manager account (`auth_version` increments and all rows in `refresh_token_session` for that `cinema_id` are deleted).
+
+1. Set `allowSessionRevocationTests` = **`true`** in **Current Value**.
+2. Run **`16 -> D. Refresh Token Replay Detection`** step-by-step:
+   - **`RFR-D01` -> `RFR-D02`** *(copy Gmail OTP into `{{otp}}` before `RFR-D02`)*: Captures disposable **Token A** (`{{previousRefreshToken}}`) + Access JWT.
+   - **`RFR-D03`**: Refreshes with **Token A** -> captures replacement **Token B** (`{{rotatedRefreshToken}}`) + pre-replay Access JWT (`{{oldAccessToken}}`).
+   - **`RFR-D04`**: **Replays original Token A** -> backend returns **`401 "Refresh token reuse detected"`** and revokes all sessions in DB.
+   - **`RFR-D05`**: Confirms pre-replay Access JWT fails (`401`).
+   - **`RFR-D06`**: Confirms replacement Token B now fails (`401`).
+   - **`RFR-D07`**: Confirms account-wide session invalidation (`401`) and clears temporary replay variables.
+   - **`RFR-D08` -> `RFR-D09`** *(copy fresh Gmail OTP)*: Restores valid access and Postman Cookie Jar session.
+3. Reset `allowSessionRevocationTests` = **`false`** when done.
+
+---
+
+## 11. Testing Logout & Revocation
+
+1. Safe negative logout tests **`RFR-E01`** (no Authorization -> `401`) and **`RFR-E02`** (expired JWT -> `401`) run anytime without affecting your session.
+2. For **`RFR-E03` .. `RFR-E08`**:
+   - Set `allowSessionRevocationTests` = **`true`** in **Current Value**.
+   - *(Tip for `RFR-E05`: Because `cine_refresh_token` is `HttpOnly`, Postman scripts can read it via `pm.cookies.get()` only if `localhost` is allowed under **Cookies -> Domains Allowlist**, or by temporarily pasting pre-logout cookie value into `{{previousRefreshToken}}` before `RFR-E03`.)*
+   - Run **`RFR-E03`** (`POST /api/auth/logout`) -> verifies `200`, `Set-Cookie: cine_refresh_token=; Max-Age=0`, and `auth_version` increment.
+   - Run **`RFR-E04`..`RFR-E06`** -> verify old access JWT, old refresh JWT, and cleared cookie jar all fail with `401`.
+   - Re-authenticate (`03`), then test **`RFR-E07` -> `RFR-E08`** (refresh followed immediately by logout).
+   - Reset `allowSessionRevocationTests` = **`false`**.
+   - *(Note: Logout invalidates refresh tokens via `cinema.auth_version` increment and clears the browser/Postman cookie; existing DB rows in `refresh_token_session` fail `auth_version` checks immediately without requiring immediate physical `DELETE`.)*
+
+---
+
+## 12. Testing Password Reset Revocation
+
+> **Warning (`[PASSWORD-CHANGING - MANUAL]`):** Changes your manager password in PostgreSQL.
+
+1. Set `allowPasswordChangingTests` = **`true`** and `newPassword` in **Current Value**.
+2. Run **`16 -> F. Password Reset Revocation`** step-by-step:
+   - `RFR-F01` -> `RFR-F02` *(copy Gmail OTP)*: captures pre-reset Access JWT & Refresh JWT (`{{previousRefreshToken}}`).
+   - `RFR-F03`: requests password reset (`202 Accepted`). **Pause:** open Gmail, copy `#challengeId=<UUID>&token=<43_CHAR>` into `{{challengeId}}` and `{{resetToken}}`.
+   - `RFR-F04`: resets password (`200 OK`, no JWT/cookie).
+   - `RFR-F05` & `RFR-F06`: prove BOTH old Access JWT and old Refresh JWT fail (`401`).
+   - `RFR-F07`: proves old password fails (`401`).
+   - `RFR-F08` -> `RFR-F09` *(copy new Gmail OTP)*: logs in with `{{newPassword}}` and restores fresh session!
+3. Update `{{managerPassword}}` (or change password back) and reset `allowPasswordChangingTests` = **`false`**.
+
+---
+
+## 13. Clearing Cookies, Opt-In Flags & Secrets Safely
+
+After finishing a test session:
+1. Open Postman **Cookies** -> delete `localhost` cookies (clears `cine_refresh_token`).
+2. Clear **Current Value** on all credential variables: `accessToken`, `oldAccessToken`, `refreshToken`, `previousRefreshToken`, `rotatedRefreshToken`, `expiredRefreshToken`, `tamperedRefreshToken`, `expiredJwt`, `legacyJwt`, `otp`, `challengeId`, `verificationToken`, `resetToken` (plus `managerPassword`/`newPassword`/`enrollmentKey` if sharing workstation).
+3. Ensure safety flags are reset to **`"false"`**:
+   - `allowSessionRevocationTests = false`
+   - `allowPasswordChangingTests = false`
+   - `allowRateLimitTests = false`
+   - `allowDestructiveTests = false`
+4. Keep **Initial Value** empty for every sensitive variable before any export.
+
+---
+
+## 14. Safe Execution Matrix & Opt-In Guards
+
+| Execution Group | Folders / Items | Default Collection Runner Behavior |
 |---|---|---|
-| `400` | Validation failed, malformed JSON, invalid OTP/token format, or attempting to change login email via `PUT /api/cinema/profile` | Check field messages in JSON response. |
-| `401` | Missing/invalid/expired/legacy/revoked JWT, wrong password, or wrong/expired/reused/locked (5 tries) OTP | Re-authenticate with Step 1 + Step 2 OTP to refresh `{{accessToken}}`. |
-| `403` | Missing/wrong `X-Cine-Enrollment-Key` on register, OR unverified manager trying Step 1 login | Set `{{enrollmentKey}}` from `.env`, or verify email via Folder `02`. |
-| `404` | Missing entity ID OR calling `/api/dev/*` without `--spring.profiles.active=dev` | Start backend with `--spring.profiles.active=dev` for dev items in Folder `11`. |
-| `409` | Duplicate email, overlapping showtime, archived movie showtime, booked showtime PUT edit, or invalid reservation state transition | Read `message` in `ApiErrorResponse`. |
-| `429` | `AuthRateLimiter` or `ChatbotRateLimiter` fixed-window quota exceeded | Wait out the window (15 min / 60 min for auth, 60s for chatbot). |
-| `502` / `503` | n8n unreachable or Gmail failed (`sent != true`) | Ensure n8n (`5678`), workflow secrets (`X-Cine-Auth-Key`), and Gmail OAuth credential are active. |
+| **Safe Read/Validation & Refresh Smoke** | `00`, `06`, `07` (non-destructive), `08` (with images), `09` (non-destructive), `10`, `12`, `14`, `16 -> A`, `16 -> B`, `16 -> E01..E02` | Runs safely after OTP login |
+| **Manual Email / Time Tests** | `02 -> VER-001/002/005`, `03 -> AUTH-002/003/007/008`, `04 -> PWD-005/007`, `15`, `16 -> C` | Needs Gmail input or temporary TTL expiry wait |
+| **Session-Revoking (`allowSessionRevocationTests=true`)** | `05 -> SEC-007`, `16 -> D`, `16 -> E03..E08` | **Skipped automatically** via `pm.execution.skipRequest()` unless opted in |
+| **Password-Changing (`allowPasswordChangingTests=true`)** | `04 -> PWD-004/008/009`, `16 -> F` | **Skipped automatically** unless opted in |
+| **Rate-Limit Bursts (`allowRateLimitTests=true`)** | `02 -> VER-008`, `03 -> AUTH-012`, `13 -> #20`, `16 -> G01` | **Skipped automatically** unless opted in |
+| **Destructive DB Cleanup (`allowDestructiveTests=true`)** | `07 -> Purge/Delete [DESTRUCTIVE]`, `09 -> Delete Completed Showtime` | **Skipped automatically** unless opted in |
 
 ---
 
-## G. Test Image Setup for Poster Testing
+## 15. Troubleshooting Refresh JWT & Auth Issues
+
+| Problem / Symptom | Root Cause | Resolution |
+|---|---|---|
+| **Refresh cookie not stored in Postman** | Running HTTPS/Secure cookie over plain HTTP, host mismatch, or `disableCookies=true` | Check `Cookies -> localhost` and ensure `.env` sets `AUTH_REFRESH_COOKIE_SECURE=false` for local HTTP (`expectedSecureCookie=false`). |
+| **`Secure` cookie incompatible with local HTTP** | `application.properties` defaults `app.auth.refresh-cookie-secure=true` | Set `AUTH_REFRESH_COOKIE_SECURE=false` in `.env` for `http://localhost:8082` (or set `expectedSecureCookie=true` if testing HTTPS). |
+| **Mixing `localhost` and LAN IP (`10.20.11.179`)** | Cookie stores key by exact hostname; logging in on `localhost` won't send cookie to `10.20.11.179` | Always keep `{{baseUrl}}` on `http://localhost:8082` across Login, OTP, and Refresh. |
+| **Browser cookie works, Postman 401 (or vice versa)** | Postman Cookie Jar and Chrome/Vite cookie store are isolated | Complete Folder `03` Step 1 + Step 2 directly inside Postman. |
+| **Cookie sent on `/api/movies`? Not sent!** | Intentional security design: `Path=/api/auth` restricts cookie ONLY to `/api/auth/*` | Protected endpoints use `Authorization: Bearer {{accessToken}}`; only `/api/auth/refresh` uses `cine_refresh_token`. |
+| **`400 Bad Request` on `/api/auth/refresh`** | Missing `X-Cine-Refresh` header (`MissingRequestHeaderException`) | Add header `X-Cine-Refresh: {{refreshHeaderValue}}` (`1`). |
+| **`403 Forbidden` `"Invalid refresh request"`** | `X-Cine-Refresh` header is not `"1"` | Set `refreshHeaderValue = 1`. |
+| **`401` `"Invalid or expired JWT"` on `/api/auth/refresh`** | Expired/invalid `Authorization: Bearer` header attached (`JwtAuthenticationFilter` runs before controller!) | Set Authorization tab on `/api/auth/refresh` to **No Auth** and ensure no `Authorization` header is present. |
+| **Accidentally sending two `Cookie` headers** | Both Postman Cookie Jar AND manual `Cookie` header active | Set `disableCookies: true` (under Settings) whenever specifying a manual `Cookie` header. |
+| **Access JWT expired during testing (`401`)** | 15-minute `accessToken` TTL elapsed | Run `16 -> RFR-A01` once to rotate cookie and refresh `{{accessToken}}`. |
+| **Expired refresh session (`401`)** | 7-day `refresh_token_session` TTL elapsed (or temporary short TTL elapsed) | Re-authenticate via Folder `03` (`login` + `verify-otp`). |
+| **Stale Postman environment variables** | Old `challengeId`, `otp`, `oldAccessToken`, or `previousRefreshToken` left from earlier runs | Clear dynamic variables (Section 13) and re-run Step 1 + Step 2. |
+| **`500` / SQL `relation "refresh_token_session" does not exist`** | V4 SQL migration was not executed (`ddl-auto=none`) | Execute Section 4 `psql` command against `cine-cinema-postgres`. |
+| **Backend fails to start (`app.jwt.refresh-secret` missing)** | `JWT_REFRESH_SECRET` missing/unconfigured in `.env` | Add Base64-encoded HMAC secret (>=32 bytes) as `JWT_REFRESH_SECRET` in `.env` and restart Spring Boot. |
+| **`401` `"Refresh token reuse detected"` / all sessions suddenly fail** | Old rotated refresh cookie was replayed (or uncoordinated parallel refresh calls raced!) | Re-run Step 1 + Step 2 OTP login cleanly (`auth_version` bumped & DB sessions cleared). |
+| **`429` `"Too many refresh requests"` (or auth 429)** | `AuthRateLimiter` fixed window hit (e.g., >60 refreshes/15m per IP, >5 logins/15m per email) | Wait up to 15 minutes (or restart local dev Spring Boot process). Keep `allowRateLimitTests=false`. |
+| **OTP / reset email not delivered** | n8n (`5678`) stopped, `X-Cine-Auth-Key` mismatch, or Gmail OAuth expired | Verify n8n workflow active via Folder `15` webhook test. |
+| **Tokens fail immediately after Password Reset** | `AuthService.resetPassword` incremented `cinema.auth_version` intentionally | Expected security behavior — complete fresh Step 1 + Step 2 login with new password. |
+
+---
+
+## 16. Test Image Setup for Poster Testing
 
 In `08 - Movie Posters -> Upload Poster` and `Replace Poster`:
 1. Open **Body -> form-data**.
-2. Set key `file` to type **File**.
-3. Choose `test_image/test.jpeg` (or `test_image/test2.jpeg`).
-4. Do not add a manual `Content-Type` header.
+2. Set key `file` to **File**.
+3. Select `test_image/test.jpeg` (or `test_image/test2.jpeg`). Do not add a manual `Content-Type` header.
