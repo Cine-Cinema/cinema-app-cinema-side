@@ -79,7 +79,9 @@ public class SecurityConfig {
 
                                 "/api/auth/reset-password",
 
-                                "/api/auth/verify-otp"
+                                "/api/auth/verify-otp",
+
+                                "/api/auth/refresh"
 
                         ).permitAll()
 
