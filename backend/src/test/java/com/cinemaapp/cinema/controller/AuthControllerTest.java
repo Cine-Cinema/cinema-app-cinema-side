@@ -27,6 +27,8 @@ import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.cinemaapp.cinema.auth.RefreshTokenService;
+
 /**
  * Sliced MVC + Security tests for {@link AuthController} verifying public vs protected routes,
  * enrollment key header forwarding, Step 1 challenge vs Step 2 JWT issuance, validation,
@@ -47,6 +49,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private JwtService jwtService;
+
+    @MockitoBean
+    private RefreshTokenService refreshTokenService;
 
     @Test
     void registerPassesEnrollmentKeyHeaderAndReturns201WithoutJwt() throws Exception {
@@ -113,6 +118,18 @@ class AuthControllerTest {
 
         given(authService.verifyOtp(any(VerifyOtpRequest.class)))
                 .willReturn(new LoginResponse("signed-jwt", "Bearer"));
+
+        given(refreshTokenService.issue(any(LoginResponse.class)))
+                .willReturn(
+                        new RefreshTokenService.TokenPair(
+                                new LoginResponse(
+                                        "signed-jwt",
+                                        "Bearer"
+                                ),
+                                "sample-refresh-token",
+                                Instant.now().plusSeconds(604800)
+                        )
+                );
 
         mockMvc.perform(post("/api/auth/verify-otp")
                         .contentType(MediaType.APPLICATION_JSON)

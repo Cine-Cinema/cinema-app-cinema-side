@@ -182,21 +182,35 @@ export function Workspace() {
    * Signs out via POST /api/auth/logout so the server increments auth_version and revokes
    * all active JWT sessions for this manager account, then clears local browser state.
    */
-  const signOut = useCallback(async (
-    message = 'Signed out. All active sessions for your manager account have been invalidated.',
-    type = 'info',
-  ) => {
-    const activeToken = token;
-    try {
-      if (activeToken) {
-        await logoutSession(activeToken);
-      }
-    } catch {
-      // Clear local session even if the JWT already expired/revoked or backend is unreachable.
-    } finally {
-      disconnect(message, type);
+const signOut = useCallback(async (
+
+  message = 'Signed out. All active sessions for your manager account have been invalidated.',
+
+  type = 'info',
+
+) => {
+
+  try {
+
+    if (token) {
+      await logoutSession(token);
     }
-  }, [token, disconnect]);
+
+    disconnect(message, type);
+
+    navigate('/login', {
+      replace: true
+    });
+
+  } catch (error) {
+
+    notice(
+      'Unable to sign out. Please try again.',
+      'error'
+    );
+  }
+
+}, [token, disconnect, navigate, notice]);
 
   /**
    * Wraps any authenticated API write/read so an expired/rejected JWT (401)

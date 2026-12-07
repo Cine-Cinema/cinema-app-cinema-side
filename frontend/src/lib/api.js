@@ -954,6 +954,7 @@ export function normalizeArchivedReservation(record) {
     cancelledAt: record.cancelledAt ?? null,
     archivedAt: record.archivedAt ?? null,
   };
+}
 
 let currentAccessToken = '';
 
@@ -1021,9 +1022,9 @@ export async function refreshAccessToken() {
 
   refreshPromise = (
 
-    navigator.locks
+    globalThis.navigator?.locks
 
-      ? navigator.locks.request(
+      ? globalThis.navigator.locks.request(
           'cine-refresh-token',
           executeRefresh
         )
@@ -1038,5 +1039,60 @@ export async function refreshAccessToken() {
   return refreshPromise;
 }
 
+export async function request(path, options = {}) {
 
+  // Public API requests
+  if (!options.token) {
+    return rawRequest(path, options);
+  }
+
+  const generation = sessionGeneration;
+  const usedToken = currentAccessToken;
+
+  if (!usedToken) {
+    throw new ApiError(
+      'Authentication required.',
+      401
+    );
+  }
+
+  try {
+
+    return await rawRequest(path, {
+      ...options,
+      token: usedToken,
+    });
+
+  } catch (error) {
+
+    // Refresh only when authentication fails
+    if (
+      !(error instanceof ApiError) ||
+      error.status !== 401
+    ) {
+      throw error;
+    }
+
+    if (generation !== sessionGeneration) {
+      throw new ApiError('Session changed.');
+    }
+
+    // Check whether another request already refreshed the token
+    const newToken =
+      currentAccessToken !== usedToken
+        ? currentAccessToken
+        : await refreshAccessToken();
+
+    if (generation !== sessionGeneration) {
+      throw new ApiError('Session changed.');
+    }
+
+    // Retry the original request once
+    return rawRequest(path, {
+      ...options,
+      token: newToken,
+    });
+  }
 }
+
+
