@@ -38,6 +38,8 @@ import {
   validateNewPassword,
   verifyEmail,
   verifyOtp,
+  setSessionToken,
+clearSessionToken,
 } from './api.js';
 
 const SAMPLE_UUID = '550e8400-e29b-41d4-a716-446655440000';
@@ -431,7 +433,9 @@ test('parseAuthFragment, verifyEmail, resendVerification, forgotPassword, resetP
     await resendVerification(' Manager@Cine.lk ', 'Password123');
     await forgotPassword(' Manager@Cine.lk ');
     await resetPassword(SAMPLE_UUID, SAMPLE_TOKEN_43, 'NewStrongPass123', 'NewStrongPass123');
-    await logoutSession('jwt-to-revoke');
+    setSessionToken('jwt-to-revoke');
+
+await logoutSession('jwt-to-revoke');
     assert.equal(await logoutSession(''), null);
 
     assert.equal(calls.length, 5);
@@ -456,8 +460,9 @@ test('parseAuthFragment, verifyEmail, resendVerification, forgotPassword, resetP
     assert.equal(calls[4].method, 'POST');
     assert.equal(calls[4].headers.Authorization, 'Bearer jwt-to-revoke');
   } finally {
-    globalThis.fetch = originalFetch;
-  }
+  clearSessionToken();
+  globalThis.fetch = originalFetch;
+}
 });
 
 test('request() surfaces Spring Bean Validation field-error maps cleanly', async () => {
