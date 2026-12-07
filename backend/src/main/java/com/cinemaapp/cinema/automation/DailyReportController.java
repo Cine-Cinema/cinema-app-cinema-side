@@ -178,6 +178,14 @@ public class DailyReportController {
 
         report.put("cinemaName", cinemaName);
 
+        // Get all verified manager email addresses.
+// n8n uses these addresses to deliver the daily report.
+
+        report.put(
+                "recipientEmails",
+                cinemaRepository.findAllVerifiedManagerEmails()
+        );
+
         report.put("reportDate", today.toString());
 
         report.put(

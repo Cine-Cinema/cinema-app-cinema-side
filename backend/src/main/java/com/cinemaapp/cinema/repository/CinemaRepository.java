@@ -5,6 +5,7 @@ import com.cinemaapp.cinema.entity.Cinema;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
+import java.util.List;
 
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
@@ -38,4 +39,16 @@ public interface CinemaRepository extends JpaRepository<Cinema, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM Cinema c WHERE c.id = :id")
     Optional<Cinema> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Returns the email addresses of all verified cinema managers.
+     * Used by the daily report automation to identify recipients.
+     */
+    @Query("""
+    SELECT DISTINCT c.email
+    FROM Cinema c
+    WHERE c.emailVerified = true
+    ORDER BY c.email
+    """)
+    List<String> findAllVerifiedManagerEmails();
 }
