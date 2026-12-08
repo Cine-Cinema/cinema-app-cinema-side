@@ -93,6 +93,34 @@ export function utf8ByteLength(value) {
   return new TextEncoder().encode(String(value || '')).length;
 }
 
+export function getPasswordRequirements(password = '') {
+  return [
+    {
+      label: 'At least 8 characters',
+      valid: [...password].length >= 8,
+    },
+    {
+      label: 'Maximum 72 UTF-8 bytes',
+      valid: utf8ByteLength(password) <= MAX_BCRYPT_UTF8_BYTES,
+    },
+    {
+      label: 'At least one uppercase letter (A-Z)',
+      valid: /[A-Z]/.test(password),
+    },
+    {
+      label: 'At least one lowercase letter (a-z)',
+      valid: /[a-z]/.test(password),
+    },
+    {
+      label: 'At least one number (0-9)',
+      valid: /[0-9]/.test(password),
+    },
+    {
+      label: 'At least one special character',
+      valid: /[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]/.test(password),
+    },
+  ];
+}
 /**
  * Performs a client-side structural check on a stored JWT string.
  * Rejects malformed tokens, expired tokens, legacy tokens missing `ver`, and
@@ -254,16 +282,7 @@ export function registerPayload(form) {
   if (email.length > 100) throw new Error('Email cannot exceed 100 characters.');
   if (!EMAIL_REGEX.test(email)) throw new Error('Please provide a valid email address.');
   if (!enrollmentKey) throw new Error('Manager enrollment key is required.');
-  if (!password) throw new Error('Password is required.');
-  if (password.length < 8 || password.length > 100) {
-    throw new Error('Password must contain between 8 and 100 characters.');
-  }
-  if (utf8ByteLength(password) > MAX_BCRYPT_UTF8_BYTES) {
-    throw new Error('Password must not exceed 72 UTF-8 bytes.');
-  }
-  if (password !== confirmPassword) {
-    throw new Error('Passwords do not match.');
-  }
+  validateNewPassword(password, confirmPassword);
 
   return {
     name,
@@ -457,22 +476,40 @@ export async function forgotPassword(email) {
  * Validates new password rules (8..72 chars and <=72 UTF-8 bytes) and password match
  * before calling POST /api/auth/reset-password.
  */
-export function validateNewPassword(newPassword, confirmPassword) {
+export function validateNewPassword(
+  newPassword,
+  confirmPassword
+) {
   const pwd = String(newPassword || '');
   const confirm = String(confirmPassword || '');
 
-  if (!pwd) throw new Error('New password is required.');
-  if (pwd.length < 8 || pwd.length > 72) {
-    throw new Error('Password must contain between 8 and 72 characters.');
+  if (!pwd) {
+    throw new Error('Password is required.');
   }
-  if (utf8ByteLength(pwd) > MAX_BCRYPT_UTF8_BYTES) {
-    throw new Error('Password must not exceed 72 UTF-8 bytes.');
+
+  const requirements = getPasswordRequirements(pwd);
+
+  const failedRequirements = requirements.filter(
+    (requirement) => !requirement.valid
+  );
+
+  if (failedRequirements.length > 0) {
+    throw new Error(
+      'Password requirements not met: ' +
+      failedRequirements
+        .map((requirement) => requirement.label)
+        .join(', ') +
+      '.'
+    );
   }
+
   if (pwd !== confirm) {
     throw new Error('Passwords do not match.');
   }
+
   return pwd;
 }
+
 
 /**
  * Consumes a single-use password reset token and sets a new password via POST /api/auth/reset-password.

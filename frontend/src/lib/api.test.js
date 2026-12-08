@@ -634,3 +634,64 @@ test('toColomboIsoDate, toColomboTimestampMs, and safeCsvCell handle edge cases 
   assert.equal(safeCsvCell('+cmd'), '"\'+cmd"');
   assert.equal(safeCsvCell('John "Ace" Silva'), '"John ""Ace"" Silva"');
 });
+
+test('new password complexity validation', () => {
+  const valid = 'Cinema@123';
+
+  assert.equal(
+    validateNewPassword(valid, valid),
+    valid
+  );
+
+  assert.throws(
+    () => validateNewPassword('Aa1@', 'Aa1@'),
+    /at least 8 characters/i
+  );
+
+  assert.throws(
+    () => validateNewPassword(
+      'cinema@123',
+      'cinema@123'
+    ),
+    /uppercase/i
+  );
+
+  assert.throws(
+    () => validateNewPassword(
+      'CINEMA@123',
+      'CINEMA@123'
+    ),
+    /lowercase/i
+  );
+
+  assert.throws(
+    () => validateNewPassword(
+      'Cinema@abc',
+      'Cinema@abc'
+    ),
+    /number/i
+  );
+
+  assert.throws(
+    () => validateNewPassword(
+      'Cinema123',
+      'Cinema123'
+    ),
+    /special character/i
+  );
+
+  assert.throws(
+    () => validateNewPassword(
+      'Cinema@123',
+      'Different@123'
+    ),
+    /do not match/i
+  );
+
+  const tooLong = 'Cinema@123' + 'a'.repeat(70);
+
+  assert.throws(
+    () => validateNewPassword(tooLong, tooLong),
+    /72 UTF-8 bytes/i
+  );
+});

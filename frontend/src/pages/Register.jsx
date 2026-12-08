@@ -15,6 +15,7 @@
  *   - On HTTP 503 ("Account saved..."), guides the manager to /resend-verification instead
  *     of attempting duplicate registration.
  */
+import PasswordRequirements from '../components/PasswordRequirements';
 import React, { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -297,7 +298,7 @@ export default function Register({ notice, isSubmitting = false }) {
               type={showPassword ? 'text' : 'password'}
               name="password"
               autoComplete="new-password"
-              placeholder="Minimum 8 characters"
+              placeholder="Create a strong password"
               minLength={8}
               maxLength={72}
               value={form.password}
@@ -312,8 +313,8 @@ export default function Register({ notice, isSubmitting = false }) {
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
-          <small className="field-hint">Use 8 to 72 UTF-8 bytes (BCrypt limit).</small>
         </label>
+        <PasswordRequirements password={form.password} />
 
         <label>
           Confirm password <span className="req-mark">*</span>
@@ -330,6 +331,20 @@ export default function Register({ notice, isSubmitting = false }) {
               onChange={(e) => updateField('confirmPassword', e.target.value)}
               required
             />
+            {form.confirmPassword && (
+  <small
+    className={
+      form.password === form.confirmPassword
+        ? 'password-match-success'
+        : 'password-match-error'
+    }
+    aria-live="polite"
+  >
+    {form.password === form.confirmPassword
+      ? '✓ Passwords match'
+      : 'Passwords do not match'}
+  </small>
+)}
             <button
               type="button"
               onClick={() => setShowConfirm((prev) => !prev)}

@@ -10,6 +10,8 @@
  *   - Never auto-logs in after resetting the password.
  *   - Clears any obsolete local JWT/session state on success because backend incremented auth_version.
  */
+
+import PasswordRequirements from '../components/PasswordRequirements';
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
@@ -215,8 +217,8 @@ export default function ResetPassword({ notice, onPasswordResetSuccess }) {
                   {showNew ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
-              <small className="field-hint">Must be 8–72 characters and at most 72 UTF-8 bytes (BCrypt limit).</small>
             </label>
+            <PasswordRequirements password={newPassword} />
 
             <label>
               Confirm new password <span className="req-mark">*</span>
@@ -233,6 +235,22 @@ export default function ResetPassword({ notice, onPasswordResetSuccess }) {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
                 />
+
+                {confirmPassword && (
+  <small
+    className={
+      newPassword === confirmPassword
+        ? 'password-match-success'
+        : 'password-match-error'
+    }
+    aria-live="polite"
+  >
+    {newPassword === confirmPassword
+      ? '✓ Passwords match'
+      : 'Passwords do not match'}
+  </small>
+)}
+
                 <button
                   type="button"
                   onClick={() => setShowConfirm((prev) => !prev)}
