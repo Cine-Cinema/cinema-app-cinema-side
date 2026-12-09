@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-ssr/
+.vite/
+.git/
+.idea/
+.vscode/
+.env
+.env.*
+*.local
+*.log

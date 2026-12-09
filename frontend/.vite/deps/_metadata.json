@@ -2,7 +2,36 @@
   "hash": "dec830eb",
   "configHash": "fe01c3cb",
   "lockfileHash": "c5b482c3",
-  "browserHash": "ba58458f",
-  "optimized": {},
-  "chunks": {}
+  "browserHash": "a92f3aef",
+  "optimized": {
+    "react": {
+      "src": "../../node_modules/react/index.js",
+      "file": "react.js",
+      "fileHash": "bfa89490",
+      "needsInterop": true
+    },
+    "react-dom/client": {
+      "src": "../../node_modules/react-dom/client.js",
+      "file": "react-dom_client.js",
+      "fileHash": "286b8028",
+      "needsInterop": true
+    },
+    "react-router": {
+      "src": "../../node_modules/react-router/dist/development/index.mjs",
+      "file": "react-router.js",
+      "fileHash": "c2b53620",
+      "needsInterop": false
+    },
+    "lucide-react": {
+      "src": "../../node_modules/lucide-react/dist/esm/lucide-react.js",
+      "file": "lucide-react.js",
+      "fileHash": "f278eec1",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-ZOUFUB3M": {
+      "file": "chunk-ZOUFUB3M.js"
+    }
+  }
 }

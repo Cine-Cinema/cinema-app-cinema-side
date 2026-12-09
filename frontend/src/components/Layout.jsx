@@ -247,16 +247,6 @@ const [assistantMessages, setAssistantMessages] = useState(
             </button>
 
             <span className="topbar-separator" />
-            <button
-              type="button"
-              className="notif icon-button"
-              title="Notifications coming soon"
-              onClick={() => notice('Alerts and notifications are planned for an upcoming update.')}
-              aria-label="Notifications (coming soon)"
-            >
-              <Bell size={19} />
-              <span className="notif-dot" aria-hidden="true" />
-            </button>
 
             <div className="avatar-wrap" ref={userMenuRef}>
               <button

@@ -1,0 +1,90 @@
+services:
+
+  # ==========================================
+  # SPRING BOOT BACKEND
+  # ==========================================
+
+  backend:
+
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    image: cine-cinema-backend:1.0
+
+    container_name: cine-cinema-backend
+
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+
+      TZ: Asia/Colombo
+
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/${POSTGRES_DB}"
+
+      KAFKA_BOOTSTRAP_SERVERS: "kafka:19092"
+
+      N8N_WEBHOOK_URL: "http://n8n:5678/webhook/cine-manager-chat"
+
+      N8N_AUTH_EMAIL_WEBHOOK_URL: "http://n8n:5678/webhook/cine-auth-email"
+
+    ports:
+      - "8082:8082"
+      - "9090:9090"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    networks:
+      - default
+      - kafka_network
+      - n8n_network
+
+
+  # ==========================================
+  # REACT FRONTEND
+  # ==========================================
+
+  frontend:
+
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    image: cine-cinema-frontend:1.0
+
+    container_name: cine-cinema-frontend
+
+    restart: unless-stopped
+
+    ports:
+      - "5173:80"
+
+    depends_on:
+      - backend
+
+    networks:
+      - default
+      - proxy_network
+
+# ==========================================
+# DOCKER NETWORKS
+# ==========================================
+
+networks:
+
+  kafka_network:
+    external: true
+    name: cine-cinema-kafka_default
+
+  n8n_network:
+    external: true
+    name: cine-cinema-n8n_default
+
+  proxy_network:
+    external: true
+    name: cine-proxy-network
