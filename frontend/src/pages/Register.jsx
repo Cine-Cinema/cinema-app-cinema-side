@@ -241,7 +241,10 @@ export default function Register({
           </Link>
           <Link
             to="/login"
-            state={{ registeredEmail: isDeliveryFailed ? '' : resultState.email }}
+            state={{
+            email: resultState.email,
+            registeredEmail: isDeliveryFailed ? '' : resultState.email
+          }}
             className={`button ${isDeliveryFailed ? 'outline-button' : 'button-primary'}`}
           >
             Go to sign in <ArrowRight size={17} />
@@ -259,6 +262,7 @@ export default function Register({
       statSubtitle="New manager accounts manage the same cinema hall and catalog."
       topLinkTo="/login"
       topLinkLabel="Sign in instead"
+      topLinkState={{ email: form.email.trim() }}
       topLinkIcon={<ArrowLeft size={17} />}
       formSideClassName="register-form-side"
       icon={<Building2 size={23} />}

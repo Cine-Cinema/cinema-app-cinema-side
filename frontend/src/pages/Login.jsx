@@ -25,29 +25,6 @@ import AuthShell from '../components/AuthShell';
 import { login, verifyOtp } from '../lib/api';
 
 const EMPTY_DIGITS = ['', '', '', '', '', ''];
-const emailInputRef = useRef(null);
-
-const passwordInputRef = useRef(null);
-
-useEffect(() => {
-
-  if (challenge) {
-    return;
-  }
-
-  if (emailInputRef.current?.value.trim()) {
-
-    passwordInputRef.current?.focus();
-
-  } else {
-
-    emailInputRef.current?.focus();
-
-  }
-
-}, [challenge]);
-
-
 
 
 /**
@@ -267,6 +244,22 @@ export default function Login({
   }, [challenge]);
 
   // Focus the first OTP box when transitioning into Step 2.
+
+  const emailInputRef = useRef(null);
+  const passwordInputRef = useRef(null);
+
+  useEffect(() => {
+    if (challenge) {
+      return;
+    }
+
+    if (emailInputRef.current?.value.trim()) {
+      passwordInputRef.current?.focus();
+    } else {
+      emailInputRef.current?.focus();
+    }
+  }, [challenge]);
+
   useEffect(() => {
     if (challenge) {
       otpRefs.current[0]?.focus();

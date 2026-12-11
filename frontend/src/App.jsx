@@ -684,7 +684,10 @@ const sendChatMessage = useCallback(
           element={
             isAuthenticated
               ? <Navigate to="/" replace />
-              : <Register notice={notice} />
+              : <Register
+                notice={notice}
+                registrationDraftRef={registrationDraftRef}
+              />
           }
         />
         <Route path="/verify-email" element={<VerifyEmail notice={notice} />} />
