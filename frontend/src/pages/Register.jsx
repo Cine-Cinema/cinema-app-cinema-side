@@ -16,8 +16,16 @@
  *     of attempting duplicate registration.
  */
 import PasswordRequirements from '../components/PasswordRequirements';
-import React, { useState } from 'react';
-import { Link } from 'react-router';
+import React, {
+  useEffect,
+  useState
+} from 'react';
+
+import {
+  Link,
+  useLocation
+} from 'react-router';
+
 import {
   ArrowLeft, ArrowRight, Building2, Eye, EyeOff, KeyRound,
   LockKeyhole, Mail, MapPin, ShieldCheck, AlertCircle, CheckCircle2, AlertTriangle
@@ -113,14 +121,63 @@ export async function executeRegistration({
   }
 }
 
-export default function Register({ notice, isSubmitting = false }) {
-  const [form, setForm] = useState(initialForm);
+export default function Register({
+  notice,
+  isSubmitting = false,
+  registrationDraftRef
+}) {
+
+  const location = useLocation();
+
+  const [form, setForm] = useState(() => ({
+
+    ...initialForm,
+
+    email: location.state?.email || ''
+
+  }));
   const [showEnrollmentKey, setShowEnrollmentKey] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [working, setWorking] = useState(Boolean(isSubmitting));
   const [errorMessage, setErrorMessage] = useState('');
   const [resultState, setResultState] = useState(null);
+
+  useEffect(() => {
+
+  const draft = registrationDraftRef?.current;
+
+  if (!draft) {
+    return;
+  }
+
+  // Immediately consume and clear the handoff.
+
+  registrationDraftRef.current = null;
+
+  // Ignore expired handoffs.
+
+  if (Date.now() >= draft.expiresAt) {
+    return;
+  }
+
+  // Ensure the password belongs to this navigation.
+
+  if (draft.email !== (location.state?.email || '')) {
+    return;
+  }
+
+  setForm(previous => ({
+
+    ...previous,
+
+    password: draft.password,
+
+    confirmPassword: ''
+
+  }));
+
+}, [registrationDraftRef, location.state?.email]);
 
   function updateField(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -150,6 +207,10 @@ export default function Register({ notice, isSubmitting = false }) {
         statSubtitle="New manager accounts manage the same cinema hall and catalog."
         topLinkTo="/login"
         topLinkLabel="Sign in instead"
+
+        topLinkState={{
+          email: form.email.trim()
+        }}
         topLinkIcon={<ArrowLeft size={17} />}
         formSideClassName="register-form-side"
         icon={isDeliveryFailed ? <AlertTriangle size={23} /> : <CheckCircle2 size={23} />}
@@ -368,11 +429,31 @@ export default function Register({ notice, isSubmitting = false }) {
       <div className="auth-utility-links">
         <p className="auth-switch-copy">
           Already have a manager account?{' '}
-          <Link to="/login" className="auth-inline-link">Sign in here</Link>
+          <Link
+            to="/login"
+
+            state={{
+              email: form.email.trim()
+            }}
+
+            className="auth-inline-link"
+          >
+            Sign in here
+          </Link>
         </p>
         <p className="auth-switch-copy">
           Account saved earlier but missing email?{' '}
-          <Link to="/resend-verification" className="auth-inline-link">Resend verification</Link>
+          <Link
+            to="/resend-verification"
+
+            state={{
+              email: form.email.trim()
+            }}
+
+            className="auth-inline-link"
+          >
+            Resend verification
+          </Link>
         </p>
       </div>
     </AuthShell>

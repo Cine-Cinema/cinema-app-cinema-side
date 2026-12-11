@@ -889,3 +889,148 @@
     align-items: stretch;
   }
 }
+
+/* =========================================
+   AI CHATBOT — MARKDOWN FORMATTING
+   ========================================= */
+
+.assistant-message {
+  min-width: 0;
+}
+
+.assistant-markdown {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Paragraphs */
+
+.assistant-markdown p {
+  margin: 0 0 10px;
+}
+
+.assistant-markdown > :first-child {
+  margin-top: 0;
+}
+
+.assistant-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* Bold text */
+
+.assistant-markdown strong {
+  font-weight: 700;
+  color: #202239;
+}
+
+/* Italic text */
+
+.assistant-markdown em {
+  font-style: italic;
+}
+
+/* Headings */
+
+.assistant-markdown h1,
+.assistant-markdown h2,
+.assistant-markdown h3,
+.assistant-markdown h4 {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+  margin: 14px 0 8px;
+}
+
+/* Lists */
+
+.assistant-markdown ul,
+.assistant-markdown ol {
+  padding-left: 22px;
+  margin: 8px 0;
+}
+
+.assistant-markdown ul {
+  list-style-type: disc;
+}
+
+.assistant-markdown ol {
+  list-style-type: decimal;
+}
+
+.assistant-markdown li {
+  margin-bottom: 5px;
+}
+
+/* Tables */
+
+.assistant-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 12px;
+}
+
+.assistant-markdown th,
+.assistant-markdown td {
+  border: 1px solid #dedbea;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.assistant-markdown th {
+  background: #e9e6f8;
+  font-weight: 700;
+}
+
+/* Inline code */
+
+.assistant-markdown code {
+  background: #e9e6f8;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+/* Code blocks */
+
+.assistant-markdown pre {
+  background: #202239;
+  color: #ffffff;
+  padding: 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.assistant-markdown pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+/* Blockquotes */
+
+.assistant-markdown blockquote {
+  border-left: 3px solid #6755e5;
+  padding-left: 12px;
+  margin: 10px 0;
+  color: #646780;
+}
+
+/* Links */
+
+.assistant-markdown a {
+  color: #6755e5;
+  text-decoration: underline;
+}
+
+/* Horizontal separators */
+
+.assistant-markdown hr {
+  border: 0;
+  border-top: 1px solid #dedbea;
+  margin: 12px 0;
+}

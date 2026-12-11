@@ -17,6 +17,8 @@ export default function AuthShell({
   topLinkTo,
   topLinkLabel,
   topLinkIcon,
+  topLinkState,
+  topLinkOnClick,
   formSideClassName = '',
   icon,
   eyebrow,
@@ -50,7 +52,12 @@ export default function AuthShell({
 
       <div className={`login-form-side ${formSideClassName}`.trim()}>
         {topLinkTo && topLinkLabel && (
-          <Link to={topLinkTo} className="back-preview">
+          <Link
+            to={topLinkTo}
+            state={topLinkState}
+            onClick={topLinkOnClick}
+            className="back-preview"
+          >
             {topLinkLabel}
             {topLinkIcon}
           </Link>

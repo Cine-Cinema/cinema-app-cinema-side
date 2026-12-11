@@ -11,7 +11,7 @@
  *   - Calls POST /api/auth/logout on sign-out to revoke all active sessions via auth_version.
  *   - Never falls back to fabricated/demo data when backend calls fail.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { BrowserRouter, Route, Routes, Navigate, useLocation, useNavigate } from 'react-router';
 import { CheckCircle2, AlertCircle, X, RefreshCw } from 'lucide-react';
 import Layout from './components/Layout';
@@ -62,6 +62,10 @@ export function resolveRouteRedirect(isAuthenticated, pathname) {
 }
 
 export function Workspace() {
+  // Temporary, one-time login-to-registration handoff.
+// Never persisted in browser storage.
+
+  const registrationDraftRef = useRef(null);
   const [token, setToken] = useState('');
   const [sessionReady, setSessionReady] = useState(false);
   const isAuthenticated = Boolean(token);
@@ -87,6 +91,14 @@ export function Workspace() {
 
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
+
+  useEffect(() => {
+
+  if (pathname !== '/register') {
+    registrationDraftRef.current = null;
+  }
+
+}, [pathname]);
 
   const notice = useCallback((message, type = 'info') => {
     setToast({ id: Date.now(), message, type });
@@ -660,7 +672,11 @@ const sendChatMessage = useCallback(
           element={
             isAuthenticated
               ? <Navigate to="/" replace />
-              : <Login onLogin={connect} notice={notice} />
+              : <Login
+                  onLogin={connect}
+                  notice={notice}
+                  registrationDraftRef={registrationDraftRef}
+                />
           }
         />
         <Route

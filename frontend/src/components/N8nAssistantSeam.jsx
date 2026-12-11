@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 import {
   Bot,
@@ -357,7 +359,19 @@ const history = messages
                 </div>
 
                 <div className="assistant-message-text">
-                  {item.text}
+                  {isManager ? (
+                    item.text
+                  ) : (
+                    <div className="assistant-markdown">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        skipHtml
+                        disallowedElements={['img']}
+                      >
+                        {item.text}
+                      </ReactMarkdown>
+                    </div>
+                  )}
                 </div>
 
                 {/* Safe navigation button */}

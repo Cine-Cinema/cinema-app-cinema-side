@@ -8,7 +8,11 @@
  *     processing, not guaranteed delivered (only verified accounts receive reset emails).
  */
 import React, { useState } from 'react';
-import { Link } from 'react-router';
+import {
+  Link,
+  useLocation
+} from 'react-router';
+
 import {
   AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Mail
 } from 'lucide-react';
@@ -55,7 +59,12 @@ export async function executeForgotPassword({
 }
 
 export default function ForgotPassword({ notice }) {
-  const [email, setEmail] = useState('');
+
+  const location = useLocation();
+
+  const [email, setEmail] = useState(
+    () => location.state?.email || ''
+  );
   const [working, setWorking] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -80,6 +89,9 @@ export default function ForgotPassword({ notice }) {
       statSubtitle="Responses stay identical whether or not an email address is registered."
       topLinkTo="/login"
       topLinkLabel="Return to sign in"
+      topLinkState={{
+        email: email.trim()
+      }}
       topLinkIcon={<ArrowLeft size={17} />}
       icon={<KeyRound size={23} />}
       eyebrow="PASSWORD RECOVERY"
@@ -117,7 +129,15 @@ export default function ForgotPassword({ notice }) {
               placeholder="manager@example.com"
               maxLength={100}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+
+                setEmail(e.target.value);
+
+                setErrorMessage('');
+
+                setSuccessMessage('');
+
+              }}
               required
             />
           </div>
@@ -136,7 +156,17 @@ export default function ForgotPassword({ notice }) {
       <div className="auth-utility-links">
         <p className="auth-switch-copy">
           Remembered your password?{' '}
-          <Link to="/login" className="auth-inline-link">Return to sign in</Link>
+          <Link
+            to="/login"
+
+            state={{
+              email: email.trim()
+            }}
+
+            className="auth-inline-link"
+          >
+            Return to sign in
+          </Link>
         </p>
       </div>
     </AuthShell>

@@ -92,6 +92,10 @@ export default function ResendVerification({ notice }) {
       statSubtitle="Only the account owner can trigger a replacement verification link."
       topLinkTo="/login"
       topLinkLabel="Return to sign in"
+
+      topLinkState={{
+        email: email.trim()
+      }}
       topLinkIcon={<ArrowLeft size={17} />}
       icon={<RefreshCw size={23} />}
       eyebrow="EMAIL VERIFICATION"
@@ -125,7 +129,15 @@ export default function ResendVerification({ notice }) {
               autoComplete="username"
               placeholder="manager@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+
+                setEmail(e.target.value);
+
+                setErrorMessage('');
+
+                setSuccessMessage('');
+
+              }}
               required
             />
           </div>
@@ -140,7 +152,11 @@ export default function ResendVerification({ notice }) {
               autoComplete="current-password"
               placeholder="Your manager password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setErrorMessage('');
+                setSuccessMessage('');
+              }}
               required
             />
             <button
@@ -166,7 +182,17 @@ export default function ResendVerification({ notice }) {
       <div className="auth-utility-links">
         <p className="auth-switch-copy">
           Already verified?{' '}
-          <Link to="/login" className="auth-inline-link">Return to sign in</Link>
+          <Link
+            to="/login"
+
+            state={{
+              email: email.trim()
+            }}
+
+            className="auth-inline-link"
+          >
+            Return to sign in
+          </Link>
         </p>
       </div>
     </AuthShell>

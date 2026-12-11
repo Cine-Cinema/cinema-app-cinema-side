@@ -25,6 +25,30 @@ import AuthShell from '../components/AuthShell';
 import { login, verifyOtp } from '../lib/api';
 
 const EMPTY_DIGITS = ['', '', '', '', '', ''];
+const emailInputRef = useRef(null);
+
+const passwordInputRef = useRef(null);
+
+useEffect(() => {
+
+  if (challenge) {
+    return;
+  }
+
+  if (emailInputRef.current?.value.trim()) {
+
+    passwordInputRef.current?.focus();
+
+  } else {
+
+    emailInputRef.current?.focus();
+
+  }
+
+}, [challenge]);
+
+
+
 
 /**
  * Formats an HTTP error from Step 1 login into a clear, student- and manager-friendly message.
@@ -183,7 +207,13 @@ function formatCountdown(totalSeconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default function Login({ onLogin, notice, isSubmitting = false, initialChallenge = null }) {
+export default function Login({
+  onLogin,
+  notice,
+  isSubmitting = false,
+  initialChallenge = null,
+  registrationDraftRef
+}) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -196,7 +226,11 @@ export default function Login({ onLogin, notice, isSubmitting = false, initialCh
     ? fromPath
     : '/';
 
-  const [email, setEmail] = useState(registeredEmail);
+  const [email, setEmail] = useState(
+  () => registeredEmail ||
+        location.state?.email ||
+        ''
+);
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [working, setWorking] = useState(Boolean(isSubmitting));
@@ -297,6 +331,57 @@ export default function Login({ onLogin, notice, isSubmitting = false, initialCh
       event.preventDefault();
     }
   }
+
+  function handleEmailChange(event) {
+
+  setEmail(event.target.value);
+
+  setErrorMessage('');
+
+  setNeedsVerification(false);
+}
+
+function handlePasswordChange(event) {
+
+  setPassword(event.target.value);
+
+  setErrorMessage('');
+
+  setNeedsVerification(false);
+}
+
+  function prepareRegistration(event) {
+
+  // Do not transfer credentials during OTP verification
+  // or when a login request is processing.
+
+  if (
+    working ||
+    challenge ||
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+
+  if (!registrationDraftRef) {
+    return;
+  }
+
+  registrationDraftRef.current = {
+
+    email: email.trim(),
+
+    password,
+
+    expiresAt: Date.now() + 30_000
+
+  };
+}
 
   function handleOtpPaste(index, event) {
     const pasted = event.clipboardData?.getData('text') || '';
@@ -445,6 +530,12 @@ export default function Login({ onLogin, notice, isSubmitting = false, initialCh
       topLinkTo="/register"
       topLinkLabel="Create manager account"
       topLinkIcon={<ArrowRight size={17} />}
+
+      topLinkState={{
+        email: email.trim()
+      }}
+
+      topLinkOnClick={prepareRegistration}
       icon={<LockKeyhole size={23} />}
       eyebrow="WELCOME BACK"
       title={<>Sign in to your<br />cinema workspace</>}
@@ -504,11 +595,12 @@ export default function Login({ onLogin, notice, isSubmitting = false, initialCh
           <div className="login-field">
             <Mail size={18} aria-hidden="true" />
             <input
+              ref={emailInputRef}
               autoComplete="username"
               type="email"
               placeholder="manager@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={handleEmailChange}
               required
             />
           </div>
@@ -517,18 +609,27 @@ export default function Login({ onLogin, notice, isSubmitting = false, initialCh
         <label>
           <span className="label-row">
             <span>Password <span className="req-mark">*</span></span>
-            <Link to="/forgot-password" className="auth-inline-link auth-label-link">
+            <Link
+              to="/forgot-password"
+
+              state={{
+                email: email.trim()
+              }}
+
+              className="auth-inline-link auth-label-link"
+            >
               Forgot password?
             </Link>
           </span>
           <div className="login-field">
             <LockKeyhole size={18} aria-hidden="true" />
             <input
+              ref={passwordInputRef}
               autoComplete="current-password"
               type={visible ? 'text' : 'password'}
               placeholder="Your password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={handlePasswordChange}
               required
             />
             <button
@@ -554,11 +655,33 @@ export default function Login({ onLogin, notice, isSubmitting = false, initialCh
       <div className="auth-utility-links">
         <p className="auth-switch-copy">
           Didn&apos;t receive a verification email?{' '}
-          <Link to="/resend-verification" className="auth-inline-link">Resend verification</Link>
+          <Link
+            to="/resend-verification"
+
+            state={{
+              email: email.trim()
+            }}
+
+            className="auth-inline-link"
+          >
+            Resend verification
+          </Link>
         </p>
         <p className="auth-switch-copy">
           Need a new manager account?{' '}
-          <Link to="/register" className="auth-inline-link">Register here</Link>
+          <Link
+            to="/register"
+
+            state={{
+              email: email.trim()
+            }}
+
+            onClick={prepareRegistration}
+
+            className="auth-inline-link"
+          >
+            Register here
+          </Link>
         </p>
       </div>
     </AuthShell>
