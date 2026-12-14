@@ -370,6 +370,16 @@ public class ReservationService {
             Reservation existing,
             ReservationRequest request
     ) {
+        // A cancelled reservation cannot be recreated
+        // using the same reservation ID.
+        if (existing.getStatus() == ReservationStatus.CANCELLED) {
+
+            return new ReservationResultResponse(
+                    existing.getId(),
+                    ReservationStatus.CANCELLED,
+                    existing.getReason()
+            );
+        }
 
         boolean differentCustomerOrShowtime =
                 !Objects.equals(

@@ -5,6 +5,7 @@ import com.cinemaapp.cinema.dto.ReservationRequest;
 import com.cinemaapp.cinema.dto.ReservationResultResponse;
 import com.cinemaapp.cinema.service.ReservationCancellationService;
 import com.cinemaapp.cinema.service.ReservationService;
+import com.cinemaapp.cinema.enums.ReservationStatus;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -129,6 +130,18 @@ public class ReservationKafkaConsumer {
         // STEP 3: Save the reservation in PostgreSQL using a transaction lock
         ReservationResultResponse result =
                 reservationService.processReservation(request);
+
+        // Do not publish another booking result for
+        // a reservation that has already been cancelled.
+        if (result.getStatus() == ReservationStatus.CANCELLED) {
+
+            logger.info(
+                    "Ignored repeated CREATE request for cancelled reservation: id={}",
+                    result.getReservationId()
+            );
+
+            return;
+        }
 
         logger.info(
                 "Reservation database processing completed: id={}, status={}",
