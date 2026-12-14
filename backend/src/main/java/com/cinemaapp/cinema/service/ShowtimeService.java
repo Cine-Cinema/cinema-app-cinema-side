@@ -154,6 +154,8 @@ public class ShowtimeService {
     @Transactional
     public ShowtimeResponse createShowtime(ShowtimeRequest request) {
 
+        showtimeRepository.acquireScheduleLock();
+
         // Step 1: Find the selected movie
         Movie movie = movieRepository.findById(request.getMovieId())
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -431,6 +433,8 @@ public class ShowtimeService {
             Long id,
             ShowtimeRequest request
     ) {
+
+        showtimeRepository.acquireScheduleLock();
 
         // 1. Find the existing showtime
         Showtime showtime = showtimeRepository.findByIdForUpdate(id)

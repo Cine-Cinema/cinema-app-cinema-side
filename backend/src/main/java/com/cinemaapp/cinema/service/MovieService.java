@@ -132,11 +132,14 @@ public class MovieService {
      * The helper must run inside this transaction so
      * its Spring events can be handled AFTER_COMMIT.
      */
+
     @Transactional
     public MovieResponse updateMovie(
+
             Long id,
             MovieRequest request
     ) {
+        showtimeRepository.acquireScheduleLock();
 
         // STEP 1: Find the existing movie.
         Movie existingMovie = movieRepository.findById(id)
