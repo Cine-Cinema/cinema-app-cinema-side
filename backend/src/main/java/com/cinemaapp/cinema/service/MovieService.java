@@ -187,6 +187,27 @@ public class MovieService {
             return;
         }
 
+        // Use the configured cinema timezone.
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        // Protect screenings that have already started.
+        for (Showtime showtime : affectedShowtimes) {
+
+            LocalDateTime startDateTime = LocalDateTime.of(
+                    showtime.getShowDate(),
+                    showtime.getShowTime()
+            );
+
+            if (!startDateTime.isAfter(now)) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Cannot change movie duration because showtime ID "
+                                + showtime.getId()
+                                + " has already started."
+                );
+            }
+        }
+
         List<Showtime> allShowtimes =
                 showtimeRepository.findAll();
 
