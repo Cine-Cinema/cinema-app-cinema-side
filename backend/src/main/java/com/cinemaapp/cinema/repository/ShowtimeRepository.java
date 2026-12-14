@@ -154,4 +154,17 @@ public interface ShowtimeRepository
             @Param("showtimeId") Long showtimeId
     );
 
+    /**
+     * Serializes cinema hall scheduling changes until
+     * the current database transaction finishes.
+     */
+    @Query(
+            value = """
+                SELECT 1
+                FROM pg_advisory_xact_lock(824601)
+                """,
+            nativeQuery = true
+    )
+    int acquireScheduleLock();
+
 }
