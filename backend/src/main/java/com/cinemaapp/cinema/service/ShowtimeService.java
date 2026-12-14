@@ -568,6 +568,7 @@ public class ShowtimeService {
             Long id,
             boolean active
     ) {
+        showtimeRepository.acquireScheduleLock();
 
         // Step 1: Find the existing showtime
         Showtime showtime = showtimeRepository.findByIdForUpdate(id)

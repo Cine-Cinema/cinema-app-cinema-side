@@ -118,6 +118,7 @@ public class CatalogCleanupService {
      */
     @Transactional
     public void deleteShowtime(Long showtimeId) {
+        showtimeRepository.acquireScheduleLock();
         // 1. Lock the showtime row to prevent bookings, payments, or cancellations at the same time
         Showtime showtime = showtimeRepository.findByIdForUpdate(showtimeId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -153,6 +154,7 @@ public class CatalogCleanupService {
      */
     @Transactional
     public MoviePurgeResponse purgeMovie(Long movieId) {
+        showtimeRepository.acquireScheduleLock();
         Movie movie = movieRepository.findById(movieId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Movie not found with id: " + movieId

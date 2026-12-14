@@ -39,22 +39,6 @@ public class MovieService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    /** Backward-compatible constructor for legacy unit tests. */
-    public MovieService(
-            MovieRepository movieRepository,
-            MovieImageRepository movieImageRepository,
-            MovieCatalogRefreshService movieCatalogRefreshService
-    ) {
-        this(
-                movieRepository,
-                movieImageRepository,
-                movieCatalogRefreshService,
-                null,
-                null,
-                Clock.system(TimeConfig.CINEMA_TIME_ZONE)
-        );
-    }
-
     /**
      * Spring constructor dependency injection.
      */
@@ -293,6 +277,7 @@ public class MovieService {
      */
     @Transactional
     public MovieResponse archiveMovie(Long id, boolean archived) {
+        showtimeRepository.acquireScheduleLock();
         Movie movie = movieRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Movie not found with id: " + id
@@ -338,7 +323,10 @@ public class MovieService {
      * Existing database foreign-key constraints protect
      * movies referenced by posters or showtimes.
      */
+    @Transactional
     public void deleteMovie(Long id) {
+
+        showtimeRepository.acquireScheduleLock();
 
         Movie movie = movieRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
