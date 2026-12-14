@@ -11,8 +11,6 @@ import com.cinemaapp.cinema.entity.Showtime;
 
 import com.cinemaapp.cinema.enums.ReservationStatus;
 
-import com.cinemaapp.cinema.exception.ResourceNotFoundException;
-
 import com.cinemaapp.cinema.repository.MovieRepository;
 import com.cinemaapp.cinema.repository.ReservationRepository;
 import com.cinemaapp.cinema.repository.ReservationSeatRepository;
@@ -159,12 +157,22 @@ public class ReservationService {
         }
 
         // 3. Lock the selected showtime.
-        Showtime showtime = showtimeRepository
-                .findByIdForUpdate(request.getShowtimeId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Showtime not found with id: "
-                                + request.getShowtimeId()
-                ));
+        Optional<Showtime> lockedShowtime =
+                showtimeRepository.findByIdForUpdate(
+                        request.getShowtimeId()
+                );
+
+        // Reject requests referencing a nonexistent showtime.
+        if (lockedShowtime.isEmpty()) {
+
+            return new ReservationResultResponse(
+                    request.getReservationId(),
+                    ReservationStatus.REJECTED,
+                    "Requested showtime no longer exists"
+            );
+        }
+
+        Showtime showtime = lockedShowtime.get();
 
         // 4. Check again after obtaining the lock.
         existingReservation = reservationRepository.findById(
