@@ -307,6 +307,23 @@ test('All Cinema Manager pages render cleanly with StaticRouter and zero dev/pre
   assert.match(showtimesHtml, /Upcoming/);
   assert.doesNotMatch(showtimesHtml, FORBIDDEN_DEV_TEXT);
 
+  const retryableVerify = await executeEmailVerification({
+  challengeId: SAMPLE_UUID,
+  token: SAMPLE_TOKEN_43,
+
+  verifyEmailFn: async () => {
+    throw new ApiError('Service unavailable', 503);
+  },
+
+  setStatus: (s) => { verifyStatus = s; },
+  setErrorMessage: (v) => { err = v; },
+  setWorking: () => {},
+  notice: () => {}
+});
+
+assert.equal(retryableVerify, false);
+assert.equal(verifyStatus, 'retryable');
+
   // Seats: normal read-only layout + edge states
   const seatsHtml = wrap('/seats?showtime=6', React.createElement(Seats, {
     showtimes: sampleShowtimes,

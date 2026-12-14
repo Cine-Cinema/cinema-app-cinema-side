@@ -48,6 +48,22 @@ export async function executeEmailVerification({
       return false;
     }
 
+    if (
+      httpStatus == null ||
+      httpStatus === 0 ||
+      httpStatus >= 500
+    ) {
+      const msg =
+        'Verification could not be confirmed. Check your connection and try again.';
+
+      setStatus('retryable');
+      setErrorMessage(msg);
+      notice?.(msg, 'error');
+
+      return false;
+    }
+    
+
     const msg = 'This verification link is invalid, expired, or has already been used.';
     setStatus('invalid');
     setErrorMessage(msg);
@@ -60,7 +76,9 @@ export async function executeEmailVerification({
 
 export default function VerifyEmail({ notice }) {
   const location = useLocation();
-  const [captured] = useState(() => parseAuthFragment(location.hash));
+  const [captured, setCaptured] = useState(
+    () => parseAuthFragment(location.hash)
+  );
   const [status, setStatus] = useState(() => (captured.isValidFormat ? 'ready' : 'invalid'));
   const [working, setWorking] = useState(false);
   const [errorMessage, setErrorMessage] = useState(() =>
@@ -77,6 +95,17 @@ export default function VerifyEmail({ notice }) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     }
   }, []);
+
+  useEffect(() => {
+  if (status === 'success' || status === 'invalid') {
+    setCaptured({
+      challengeId: '',
+      token: '',
+      hasParams: false,
+      isValidFormat: false
+    });
+  }
+}, [status]);
 
   async function handleConfirmVerify() {
     if (working || !captured.isValidFormat) return;
@@ -157,7 +186,46 @@ export default function VerifyEmail({ notice }) {
         </div>
       )}
 
-      {(status === 'invalid' || status === 'rate_limited') && (
+      {(status === 'retryable' || status === 'rate_limited') && (
+        <div className="auth-action-stack">
+
+          <div
+            className="reservation-action-error login-error-box"
+            role="alert"
+          >
+            <AlertCircle size={17} />
+            <span>{errorMessage}</span>
+          </div>
+
+          {status === 'rate_limited' && (
+            <p className="field-hint">
+              Please wait before trying again.
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="button button-primary login-submit"
+            disabled={working || !captured.isValidFormat}
+            onClick={handleConfirmVerify}
+          >
+            <RefreshCw size={17} />
+
+            {working ? 'Verifying email…' : 'Try again'}
+          </button>
+
+          <Link
+            to="/login"
+            className="button outline-button"
+          >
+            <ArrowLeft size={16} />
+            Return to sign in
+          </Link>
+
+        </div>
+      )}
+
+      {status === 'invalid' && (
         <div className="auth-action-stack">
           <div className="reservation-action-error login-error-box" role="alert">
             <AlertCircle size={17} />

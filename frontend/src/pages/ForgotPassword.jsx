@@ -124,6 +124,7 @@ export default function ForgotPassword({ notice }) {
           <div className="login-field">
             <Mail size={18} aria-hidden="true" />
             <input
+              autoFocus
               type="email"
               autoComplete="username"
               placeholder="manager@example.com"

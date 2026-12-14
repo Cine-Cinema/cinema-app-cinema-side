@@ -125,6 +125,7 @@ export default function ResendVerification({ notice }) {
           <div className="login-field">
             <Mail size={18} aria-hidden="true" />
             <input
+              autoFocus={!initialEmail.trim()}
               type="email"
               autoComplete="username"
               placeholder="manager@example.com"
@@ -148,6 +149,7 @@ export default function ResendVerification({ notice }) {
           <div className="login-field">
             <LockKeyhole size={18} aria-hidden="true" />
             <input
+              autoFocus={Boolean(initialEmail.trim())}
               type={visible ? 'text' : 'password'}
               autoComplete="current-password"
               placeholder="Your manager password"

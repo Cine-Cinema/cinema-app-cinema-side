@@ -184,6 +184,20 @@ function formatCountdown(totalSeconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function maskEmail(email) {
+  const value = String(email || '').trim();
+  const atIndex = value.lastIndexOf('@');
+
+  if (atIndex <= 0) {
+    return 'your registered email address';
+  }
+
+  const name = value.slice(0, atIndex);
+  const domain = value.slice(atIndex + 1);
+
+  return `${name.charAt(0)}••••••@${domain}`;
+}
+
 export default function Login({
   onLogin,
   notice,
@@ -272,7 +286,28 @@ export default function Login({
     setPassword('');
     setErrorMessage('');
     setNeedsVerification(false);
+    setVisible(false);
   }
+
+  function requestReplacementCode() {
+    if (working) return;
+
+    returnToCredentialsStep();
+
+    notice?.(
+      'Re-enter your password to receive a new verification code.',
+      'info'
+    );
+  }
+
+  function clearOtpCode() {
+  if (working) return;
+
+  setOtpDigits([...EMPTY_DIGITS]);
+  setErrorMessage('');
+
+  otpRefs.current[0]?.focus();
+}
 
   function updateOtpFromText(startIndex, rawText) {
     const digitsOnly = String(rawText || '').replace(/\D/g, '');
@@ -305,6 +340,7 @@ export default function Login({
 
   function handleOtpKeyDown(index, event) {
     if (event.key === 'Backspace') {
+      setErrorMessage('');
       if (otpDigits[index]) {
         const next = [...otpDigits];
         next[index] = '';
@@ -404,6 +440,10 @@ function handlePasswordChange(event) {
     event.preventDefault();
     if (working || !challenge) return;
     const otp = otpDigits.join('');
+    if (!/^\d{6}$/.test(otp)) {
+      setErrorMessage('Please enter all six digits.');
+      return;
+    }
     await executeOtpVerification({
       challengeId: challenge.challengeId,
       otp,
@@ -432,16 +472,26 @@ function handlePasswordChange(event) {
         icon={<KeyRound size={23} />}
         eyebrow="STEP 2 · LOGIN VERIFICATION"
         title={<>Enter your<br />6-digit code</>}
-        subtitle={`We sent a 6-digit verification code to ${challenge.email || email}. Check your inbox or spam folder.`}
+        subtitle={`We sent a 6-digit verification code to ${maskEmail(challenge.email || email)}. Check your inbox or spam folder.`}
         footnote="Your password was verified. A workspace JWT is issued only after this OTP code succeeds."
       >
-        <div className={`otp-timer-bar ${remainingSeconds === 0 ? 'expired' : ''}`} role="status">
-          <Clock size={16} />
-          <span>
-            {remainingSeconds > 0
-              ? `Code expires in ${formatCountdown(remainingSeconds)}`
-              : 'Countdown reached 00:00 — request a replacement code if this one is rejected.'}
-          </span>
+        <div
+          className={`otp-timer-bar ${
+            remainingSeconds === 0 ? 'expired' : ''
+          }`}
+        >
+          <Clock size={16} aria-hidden="true" />
+
+          {remainingSeconds > 0 ? (
+            <span role="timer" aria-live="off">
+              Code expires in {formatCountdown(remainingSeconds)}
+            </span>
+          ) : (
+            <span role="status">
+              Code may have expired. Request a replacement
+              if verification fails.
+            </span>
+          )}
         </div>
 
         {errorMessage && (
@@ -467,6 +517,7 @@ function handlePasswordChange(event) {
                   aria-label={`Verification code digit ${index + 1} of 6`}
                   className="otp-digit-input"
                   value={digit}
+                  onFocus={(event) => event.target.select()}
                   onChange={(e) => handleOtpChange(index, e)}
                   onKeyDown={(e) => handleOtpKeyDown(index, e)}
                   onPaste={(e) => handleOtpPaste(index, e)}
@@ -492,8 +543,16 @@ function handlePasswordChange(event) {
         <div className="otp-secondary-actions">
           <button
             type="button"
+            className="text-button"
+            onClick={clearOtpCode}
+            disabled={working || !otpDigits.some(Boolean)}
+          >
+            Clear code
+          </button>
+          <button
+            type="button"
             className="outline-button"
-            onClick={returnToCredentialsStep}
+            onClick={requestReplacementCode}
             disabled={working}
           >
             <RefreshCw size={15} /> Request replacement code
